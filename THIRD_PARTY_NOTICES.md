@@ -12,7 +12,6 @@ those components, not to the NSDC code or content.
 | react-router-dom | 7.18.4 | MIT |
 | three | 0.186.1 | MIT |
 | gsap | 3.15.0 | GreenSock Standard "no charge" licence — see below |
-| lucide-react | 1.49.0 | ISC |
 
 ### GSAP
 

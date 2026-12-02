@@ -1,12 +1,12 @@
 /**
- * Typed client for the "alive system" endpoints: the site-wide announcement
- * bar and the member testimonial rotation.
+ * Typed client for the "alive system" endpoint: the site-wide announcement
+ * bar and the recruitment switch.
  *
  * Same-origin relative paths with `credentials: 'include'`, mirroring the
- * ApiError pattern from ./events and ./media. Both endpoints are *ambient*
- * page data — a failure must never break a page, so the `load*` helpers never
- * reject: they resolve with the honest normal state (`announcement: null`,
- * `recruitment_open: null`, `testimonials: []`).
+ * ApiError pattern from ./events and ./media. The endpoint is *ambient* page
+ * data — a failure must never break a page, so the `load*` helper never
+ * rejects: it resolves with the honest normal state (`announcement: null`,
+ * `recruitment_open: null`).
  *
  * Payloads are normalised field by field, so a half-written row can never blank
  * a section, and unsafe hrefs are dropped rather than rendered.
@@ -22,14 +22,6 @@ export interface Announcement {
 export interface SiteState {
   announcement: Announcement | null;
   recruitment_open: boolean | null;
-}
-
-export interface Testimonial {
-  id: string;
-  quote: string;
-  name: string;
-  role: string;
-  sort_order: number;
 }
 
 /** The honest normal state — used on any failure. */
@@ -127,38 +119,9 @@ function normalizeSite(payload: unknown): SiteState {
   };
 }
 
-function normalizeTestimonial(value: unknown, index: number): Testimonial | null {
-  const row = record(value);
-  if (!row) return null;
-  if (typeof row.quote !== 'string' || row.quote.trim().length === 0) return null;
-  if (typeof row.name !== 'string' || row.name.trim().length === 0) return null;
-  return {
-    id: typeof row.id === 'string' && row.id.length > 0 ? row.id : `testimonial-${index}`,
-    quote: row.quote.trim(),
-    name: row.name.trim(),
-    role: typeof row.role === 'string' ? row.role.trim() : '',
-    sort_order: typeof row.sort_order === 'number' ? row.sort_order : index,
-  };
-}
-
-function normalizeTestimonials(payload: unknown): Testimonial[] {
-  const source = record(payload);
-  const rows = source ? source.testimonials : null;
-  if (!Array.isArray(rows)) return [];
-  return rows
-    .map((row, index) => normalizeTestimonial(row, index))
-    .filter((row): row is Testimonial => row !== null)
-    .sort((a, b) => a.sort_order - b.sort_order);
-}
-
 /** GET /api/site. Throws ApiError on any failure. */
 export function getSite(): Promise<SiteState> {
   return request<unknown>('/api/site').then(normalizeSite);
-}
-
-/** GET /api/testimonials. Throws ApiError on any failure. */
-export function getTestimonials(): Promise<Testimonial[]> {
-  return request<unknown>('/api/testimonials').then(normalizeTestimonials);
 }
 
 /**
@@ -176,9 +139,4 @@ export function loadSiteState(): Promise<SiteState> {
     });
   }
   return siteInFlight;
-}
-
-/** Never rejects: an empty rotation is the honest normal state. */
-export function loadTestimonials(): Promise<Testimonial[]> {
-  return getTestimonials().catch(() => []);
 }

@@ -24,14 +24,6 @@ import type { ProjectStatus } from './projects';
 export const OPEN_PALETTE_EVENT = 'nsdc:open-palette';
 export const CLOSE_PALETTE_EVENT = 'nsdc:close-palette';
 
-export function openPalette(): void {
-  window.dispatchEvent(new CustomEvent(OPEN_PALETTE_EVENT));
-}
-
-export function closePalette(): void {
-  window.dispatchEvent(new CustomEvent(CLOSE_PALETTE_EVENT));
-}
-
 export type SearchDomain = 'pages' | 'events' | 'projects' | 'people' | 'media';
 
 /** Group order the palette renders. */
