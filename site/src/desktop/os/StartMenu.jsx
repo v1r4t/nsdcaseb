@@ -137,30 +137,36 @@ export default function StartMenu({ onClose, onLaunch, onShutdown, onLogoff, onM
         NSDC
       </div>
       <div className="start-menu__body">
-        {user && (
-          <div className="start-menu__user">
-            <span>
-              Signed in as <strong>{user.name}</strong>
-            </span>
-            <button
-              type="button"
-              className="start-menu__logoff"
-              onClick={() =>
-                choose(async () => {
+        <div className="start-menu__user">
+          <span>
+            {user ? (
+              <>
+                Signed in as <strong>{user.name}</strong>
+              </>
+            ) : (
+              'Guest session'
+            )}
+          </span>
+          <button
+            type="button"
+            className="start-menu__logoff"
+            onClick={() =>
+              choose(async () => {
+                if (user) {
                   try {
                     await logout()
                   } catch {
                     // logout() clears the local session even when the API call
                     // fails, so returning to logon is still correct.
                   }
-                  onLogoff?.()
-                })
-              }
-            >
-              Log off
-            </button>
-          </div>
-        )}
+                }
+                onLogoff?.()
+              })
+            }
+          >
+            Log off
+          </button>
+        </div>
 
         <MenuRow
           label="Programs"

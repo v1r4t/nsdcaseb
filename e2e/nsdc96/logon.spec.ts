@@ -47,6 +47,45 @@ test('a session created via registerViaApi skips the logon', async ({ page }) =>
   await expect(page.getByRole('region', { name: 'Welcome to NSDC' })).toHaveCount(0);
 });
 
+test('a cold deep link is gated and keeps its target after guest logon', async ({ page }) => {
+  await page.goto('/projects');
+
+  const logon = page.getByRole('region', { name: 'Welcome to NSDC' });
+  await expect(logon).toBeVisible();
+  await logon.getByRole('button', { name: 'Continue as guest' }).click();
+
+  await expect(page.getByRole('main', { name: 'NSDC desktop' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Projects' })).toBeVisible();
+  await expect(page).toHaveURL(/\/projects$/);
+});
+
+test('boot runs once per browser profile', async ({ page }) => {
+  const logon = await openLogon(page);
+  await logon.getByRole('button', { name: 'Continue as guest' }).click();
+  await expect(page.getByRole('main', { name: 'NSDC desktop' })).toBeVisible();
+
+  // A same-profile navigation after the first boot must not replay the BIOS.
+  await page.goto('/about');
+  await expect(page.getByRole('region', { name: 'About.txt - Notepad' })).toBeVisible({ timeout: 2_500 });
+  await expect(page.getByText(/Starting NSDC/)).toHaveCount(0);
+});
+
+test('a guest can log off and stays logged off after reload', async ({ page }) => {
+  const logon = await openLogon(page);
+  await logon.getByRole('button', { name: 'Continue as guest' }).click();
+  await expect(page.getByRole('main', { name: 'NSDC desktop' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByRole('menu', { name: 'Start menu' }).getByRole('button', { name: 'Log off' }).click();
+
+  await expect(page.getByRole('region', { name: 'Welcome to NSDC' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Log on to NSDC' })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Welcome to NSDC' })).toBeVisible({ timeout: 2_500 });
+  await expect(page.getByText(/Starting NSDC/)).toHaveCount(0);
+});
+
 test('Create an account shows the signup fields', async ({ page }) => {
   const logon = await openLogon(page);
 

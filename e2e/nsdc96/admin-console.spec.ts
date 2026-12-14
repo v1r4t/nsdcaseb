@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect, makeOfficeBearer, registerViaApi, uniqueEmail } from '../fixtures';
+import { passLogonIfShown } from './helpers';
 
 // The /admin entry is a 404 disguise in the Control Panel window: the middle
 // zero unlocks the gate. Guests stop at "Administrator logon required"; an
@@ -14,6 +15,7 @@ function adminWindow(page: Page) {
 
 test('guest door: the zero unlocks a logon-required state, not the console', async ({ page }) => {
   await page.goto('/admin');
+  await passLogonIfShown(page);
 
   const win = adminWindow(page);
   await expect(win.getByRole('heading', { name: 'Cannot find file', level: 1 })).toBeVisible();
@@ -38,6 +40,7 @@ test('office bearer door: the zero opens the Control Panel console', async ({ pa
   await makeOfficeBearer(email);
 
   await page.goto('/admin');
+  await passLogonIfShown(page);
   const win = adminWindow(page);
   await expect(win.getByRole('heading', { name: 'Cannot find file', level: 1 })).toBeVisible();
 

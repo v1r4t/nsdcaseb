@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
+import { passLogonIfShown } from './helpers';
 
 // Real-phone viewport: hasTouch enables tap(), and 390px puts the desktop in
 // its compact mode, where a tap opens a row/tile instead of only selecting it.
@@ -14,6 +15,7 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 
 test('390px: tapping an event row opens the Event window', async ({ page }) => {
   await page.goto('/registrations');
+  await passLogonIfShown(page);
 
   const events = page.getByRole('region', { name: 'Events' });
   const row = events
@@ -33,6 +35,7 @@ test('390px: tapping an event row opens the Event window', async ({ page }) => {
 
 test('390px: tapping a project tile opens the Project window', async ({ page }) => {
   await page.goto('/projects');
+  await passLogonIfShown(page);
 
   const projects = page.getByRole('region', { name: 'Projects' });
   const tile = projects.getByRole('button').filter({ hasText: 'Jadal' });

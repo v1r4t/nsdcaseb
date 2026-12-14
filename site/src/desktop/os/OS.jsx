@@ -9,6 +9,10 @@ import ShutdownScreen from './ShutdownScreen'
 import { WindowManagerProvider } from './WindowManager'
 
 const LOGON_KEY = 'nsdc.logonSeen'
+const BOOT_KEY = 'nsdc.booted.v1'
+
+// Auth screens and emailed-token routes must not be hidden behind the logon.
+const AUTH_PATHS = ['/login', '/register', '/verify-pending', '/verify-email', '/reset-password']
 
 function logonSeen() {
   try {
@@ -16,6 +20,26 @@ function logonSeen() {
   } catch {
     return false
   }
+}
+
+function bootSeen() {
+  try {
+    return window.localStorage.getItem(BOOT_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function markBooted() {
+  try {
+    window.localStorage.setItem(BOOT_KEY, '1')
+  } catch {
+    /* Private mode can refuse storage; the desktop still opens. */
+  }
+}
+
+function needsLogon(pathname) {
+  return !AUTH_PATHS.includes(pathname)
 }
 
 function markLogonSeen() {
@@ -38,7 +62,18 @@ export default function OS({ boot = true }) {
   const { user, loading } = useAuth()
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const [phase, setPhase] = useState(boot ? 'booting' : 'running')
+  const [phase, setPhase] = useState(() => {
+    if (!boot) return 'running'
+    return bootSeen() ? 'resume' : 'booting'
+  })
+
+  // First visit boots once per browser profile. Later full-page loads resume
+  // straight to the logon/desktop instead of replaying the boot screen.
+  useEffect(() => {
+    if (phase !== 'resume' || loading) return
+    const wantsLogon = !user && !logonSeen() && needsLogon(pathname)
+    setPhase(wantsLogon ? 'logon' : 'running')
+  }, [phase, loading, user, pathname])
 
   // A session that resolves after boot closes the logon screen without asking
   // the visitor to dismiss it.
@@ -47,7 +82,8 @@ export default function OS({ boot = true }) {
   }, [phase, user, loading])
 
   const finishBoot = () => {
-    const wantsLogon = pathname === '/' && !user && !logonSeen()
+    markBooted()
+    const wantsLogon = !user && !logonSeen() && needsLogon(pathname)
     setPhase(wantsLogon ? 'logon' : 'running')
   }
 

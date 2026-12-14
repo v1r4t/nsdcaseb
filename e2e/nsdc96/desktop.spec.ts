@@ -1,11 +1,13 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
+import { passLogonIfShown } from './helpers';
 
 // Deep links are the desktop's routing contract: each public URL opens its 98
 // application window, and the title-bar controls drive the window manager.
 
 async function expectWindow(page: Page, path: string, title: string) {
   await page.goto(path);
+  await passLogonIfShown(page);
   await expect(page).toHaveURL(new RegExp(`${path}$`));
   const win = page.getByRole('region', { name: title });
   await expect(win).toBeVisible();

@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures';
+import { passLogonIfShown } from './helpers';
 
 // Guest registration through the 98 Event window on the seeded event with a
 // required question. Guests have no account, so the registered panel offers no
@@ -6,6 +7,7 @@ import { test, expect } from '../fixtures';
 
 test('guest registers for the seeded open event', async ({ page }) => {
   await page.goto('/registrations/e2e-open-questions');
+  await passLogonIfShown(page);
 
   const win = page.getByRole('region', { name: 'Event' });
   await expect(

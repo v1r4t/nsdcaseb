@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '../fixtures';
+import { passLogonIfShown } from './helpers';
 
 // Accessibility contract: serious/critical axe findings fail. Minor/moderate
 // findings do not break the suite.
@@ -32,6 +33,7 @@ test('axe: logon screen has no critical/serious findings', async ({ page }) => {
 
 test('axe: About window has no critical/serious findings', async ({ page }) => {
   await page.goto('/about');
+  await passLogonIfShown(page);
   await expect(page.getByRole('region', { name: 'About.txt - Notepad' })).toBeVisible();
   await settle(page);
 

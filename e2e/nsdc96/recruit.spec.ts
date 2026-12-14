@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures';
+import { passLogonIfShown } from './helpers';
 
 // The recruitment window still hosts the real application form (it is not a
 // 98 mockup): empty submits paint per-field validation, and the window's tabs
@@ -6,6 +7,7 @@ import { test, expect } from '../fixtures';
 
 test('recruit shows the real application form', async ({ page }) => {
   await page.goto('/recruit');
+  await passLogonIfShown(page);
 
   const win = page.getByRole('region', { name: 'Join NSDC' });
   await expect(win.getByRole('heading', { name: 'Join NSDC', level: 1 })).toBeVisible();
@@ -17,6 +19,7 @@ test('recruit shows the real application form', async ({ page }) => {
 
 test('submitting an empty application shows validation errors', async ({ page }) => {
   await page.goto('/recruit');
+  await passLogonIfShown(page);
 
   const win = page.getByRole('region', { name: 'Join NSDC' });
   await win.getByRole('button', { name: 'Send application' }).click();
@@ -32,6 +35,7 @@ test('submitting an empty application shows validation errors', async ({ page })
 
 test('tabs switch between applying and checking status', async ({ page }) => {
   await page.goto('/recruit');
+  await passLogonIfShown(page);
 
   const win = page.getByRole('region', { name: 'Join NSDC' });
   const applyTab = win.getByRole('tab', { name: 'Apply' });
