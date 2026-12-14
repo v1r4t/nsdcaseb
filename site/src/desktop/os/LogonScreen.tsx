@@ -170,7 +170,7 @@ export default function LogonScreen({
           : 'Verify your email';
 
   return (
-    <div className="logon" style={{ backgroundImage: `url("${wallpaper}")` }}>
+    <main className="logon" aria-label="NSDC logon" style={{ backgroundImage: `url("${wallpaper}")` }}>
       <div className="logon__shade" aria-hidden="true" />
 
       <section className="logon__frame" aria-label="Welcome to NSDC">
@@ -393,6 +393,6 @@ export default function LogonScreen({
       <p className="logon__foot">
         Log on to register for events, manage your applications, or open Control Panel.
       </p>
-    </div>
+    </main>
   );
 }

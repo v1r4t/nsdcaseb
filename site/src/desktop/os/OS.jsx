@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../lib/auth'
 import { apps } from './apps'
 import BootScreen from './BootScreen'
@@ -37,6 +37,7 @@ function clearLogonSeen() {
 export default function OS({ boot = true }) {
   const { user, loading } = useAuth()
   const { pathname } = useLocation()
+  const navigate = useNavigate()
   const [phase, setPhase] = useState(boot ? 'booting' : 'running')
 
   // A session that resolves after boot closes the logon screen without asking
@@ -56,8 +57,10 @@ export default function OS({ boot = true }) {
   }
 
   const logoff = () => {
-    // Forget the "already seen" mark so a reload still lands on logon.
+    // Forget the "already seen" mark so a reload still lands on logon, and
+    // leave a deep-link URL: boot only asks for logon on the desktop route.
     clearLogonSeen()
+    if (pathname !== '/') navigate('/', { replace: true })
     setPhase('logon')
   }
 
