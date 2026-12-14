@@ -18,8 +18,6 @@ function messageFor(error: ApiError, mode: Mode): string {
       return 'That email and password combination did not work. Check both and try again.';
     case 'email_unverified':
       return 'Verify your email first — check your inbox for the link.';
-    case 'invalid_admin_code':
-      return 'That admin code is not valid.';
     case 'email_taken':
       return 'An account with that email already exists. Sign in instead.';
     case 'invalid_email':
@@ -115,7 +113,7 @@ export default function LogonScreen({
       if (!password) return setError('Enter your password.');
       setBusy(true);
       try {
-        await login(email.trim(), password, remember, adminCode.trim() || undefined);
+        await login(email.trim(), password, remember);
         onDone?.();
       } catch (err) {
         const apiError = err instanceof ApiError ? err : null;
@@ -302,10 +300,10 @@ export default function LogonScreen({
                   </div>
                 )}
 
-                {mode === 'signin' && (
+                {mode === 'signup' && (
                   <>
                     <div className="field98">
-                      <label htmlFor="logon-admin-code">Admin code (office bearers only)</label>
+                      <label htmlFor="logon-admin-code">Office bearer code (optional)</label>
                       <input
                         id="logon-admin-code"
                         className="input98"
@@ -316,13 +314,17 @@ export default function LogonScreen({
                         onChange={(event) => setAdminCode(event.target.value)}
                       />
                     </div>
-                    <Checkbox
-                      label="Remember me"
-                      checked={remember}
-                      disabled={busy}
-                      onChange={(event) => setRemember(event.target.checked)}
-                    />
+                    <p className="logon__hint">Leave empty unless you were given an office bearer code.</p>
                   </>
+                )}
+
+                {mode === 'signin' && (
+                  <Checkbox
+                    label="Remember me"
+                    checked={remember}
+                    disabled={busy}
+                    onChange={(event) => setRemember(event.target.checked)}
+                  />
                 )}
 
                 {error && (

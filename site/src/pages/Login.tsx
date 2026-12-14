@@ -55,7 +55,6 @@ export default function Login() {
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [adminCode, setAdminCode] = useState('');
   const [remember, setRemember] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,7 +71,7 @@ export default function Login() {
     setNotice(null);
     setPending(true);
     try {
-      await login(email, password, remember, adminCode);
+      await login(email, password, remember);
       navigate(redirectTarget(location.state), { replace: true });
     } catch (err) {
       if (err instanceof ApiError && err.error === 'email_unverified') {
@@ -171,24 +170,6 @@ export default function Login() {
                   onChange={setPassword}
                   autoComplete="current-password"
                   disabled={busy}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="login-admin-code" className="mono mb-1.5 block text-ink/80 sm:mb-2">
-                Office bearer code (if applicable)
-              </label>
-              <div className="[&_button]:flex [&_button]:h-11 [&_button]:items-center [&_input]:min-h-11 [&_input]:text-base sm:[&_input]:text-sm">
-                <PasswordField
-                  id="login-admin-code"
-                  name="admin_code"
-                  label="office bearer code"
-                  value={adminCode}
-                  onChange={setAdminCode}
-                  autoComplete="off"
-                  disabled={busy}
-                  required={false}
                 />
               </div>
             </div>

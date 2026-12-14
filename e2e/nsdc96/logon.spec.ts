@@ -17,6 +17,8 @@ test('fresh context opens / and shows the 98 logon', async ({ page }) => {
   await expect(logon.getByRole('heading', { name: 'Log on to NSDC' })).toBeVisible();
   await expect(logon.getByLabel('College email')).toBeVisible();
   await expect(logon.getByLabel('Password', { exact: true })).toBeVisible();
+  // The office-bearer code belongs to registration, never to sign-in.
+  await expect(logon.getByLabel(/office bearer code/i)).toHaveCount(0);
   await expect(page.getByRole('main', { name: 'NSDC desktop' })).toHaveCount(0);
 });
 
@@ -97,5 +99,6 @@ test('Create an account shows the signup fields', async ({ page }) => {
   await expect(logon.getByLabel('Mobile')).toBeVisible();
   await expect(logon.getByLabel('Password', { exact: true })).toBeVisible();
   await expect(logon.getByLabel('Confirm password')).toBeVisible();
+  await expect(logon.getByLabel(/office bearer code/i)).toBeVisible();
   await expect(logon.getByRole('button', { name: 'Create account' })).toBeVisible();
 });

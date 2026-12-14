@@ -692,10 +692,10 @@ npx wrangler d1 execute nsdc-auth-prod --remote -c wrangler.production.jsonc \
 ```bash
 curl -sS -D - -o /dev/null -X POST "$BASE/api/auth/login" \
   -H 'content-type: application/json' \
-  -d '{"email":"ops@bl.students.amrita.edu","password":"<password>","admin_code":"<ADMIN_ENTRY_CODE>"}' \
+  -d '{"email":"ops@bl.students.amrita.edu","password":"<password>"}' \
   | grep -i 'set-cookie'
 # nsdc_session=...; HttpOnly; Secure; SameSite=Lax; Path=/
-# `ob` logins require admin_code (auth.ts:191-196); without it: 403 invalid_admin_code.
+# The office-bearer code is only read at registration; login is email + password.
 ```
 
 - [ ] Forgot-password → reset link → new password works, old one fails.
@@ -711,8 +711,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' -b "nsdc_session=$OB_COOKIE" "$BASE/ap
 - [ ] `/admin` while locked → camouflage 404, no admin nav.
 - [ ] Click the middle zero → the 98 Control Panel opens and frames
       `/admin-console.html`; tabs render in place (URL stays `/admin`); reload
-      re-locks; a member session gets `403`. The `ob` logon requires
-      `ADMIN_ENTRY_CODE`.
+      re-locks; a member session gets `403`. The `ob` role comes from the
+      office-bearer code entered at registration; signing in does not ask for it.
 - [ ] Roster shows registrations; CSV download works.
 - [ ] Recruitment row visible; Select/Reject writes `decided_at`, queues the
       decision email; `/api/admin/recruitment.csv?status=...` downloads.

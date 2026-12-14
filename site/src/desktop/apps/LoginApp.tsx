@@ -34,7 +34,6 @@ export default function LoginApp({ windowId }: { windowId: string }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(true);
-  const [adminCode, setAdminCode] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -64,7 +63,7 @@ export default function LoginApp({ windowId }: { windowId: string }) {
         await forgotPassword(email.trim());
         setNotice("If that email exists, we've sent a reset link.");
       } else {
-        await login(email.trim(), password, remember, adminCode.trim() || undefined);
+        await login(email.trim(), password, remember);
         finish();
       }
     } catch (err) {
@@ -125,19 +124,6 @@ export default function LoginApp({ windowId }: { windowId: string }) {
                     setPassword(event.target.value);
                     setError('');
                   }}
-                />
-              </div>
-
-              <div className="field98">
-                <label htmlFor="login-admin-code">Admin code (office bearers only)</label>
-                <input
-                  id="login-admin-code"
-                  className="input98"
-                  type="password"
-                  autoComplete="off"
-                  disabled={busy}
-                  value={adminCode}
-                  onChange={(event) => setAdminCode(event.target.value)}
                 />
               </div>
 

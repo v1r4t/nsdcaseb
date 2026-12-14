@@ -21,7 +21,6 @@ import {
   getSessionUser,
   requireRole,
   requireMinRole,
-  normalizeRole,
   createEmailToken,
   consumeEmailToken,
   SESSION_COOKIE,
@@ -188,13 +187,8 @@ async function handleLogin({ request, env }: RouteContext): Promise<Response> {
 
   if (!row.email_verified) return json({ error: 'email_unverified' }, 403);
 
-  if (normalizeRole(row.role) === 'ob' && env.ADMIN_ENTRY_CODE) {
-    const adminCode = typeof body.value.admin_code === 'string' ? body.value.admin_code : '';
-    if (adminCode !== env.ADMIN_ENTRY_CODE) {
-      return json({ error: 'invalid_admin_code' }, 403);
-    }
-  }
-
+  // The office-bearer code is checked only at registration. Sign-in is
+  // email + password; the stored role is what grants admin access.
   const remember = body.value.remember === true;
   const secure = new URL(request.url).protocol === 'https:';
   const { token, expiresAt } = await createSession(env, row.id, request, remember);

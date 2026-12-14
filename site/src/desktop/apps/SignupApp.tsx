@@ -114,7 +114,7 @@ export default function SignupApp({ windowId }: { windowId: string }) {
               ['mobile', 'Mobile', 'tel', 'tel'],
               ['password', 'Password', 'new-password', 'password'],
               ['confirm', 'Confirm password', 'new-password', 'password'],
-              ['adminCode', 'Admin code (optional)', 'off', 'password'],
+              ['adminCode', 'Office bearer code (optional)', 'off', 'password'],
             ] as const
           ).map(([field, label, autoComplete, type]) => (
             <div className="field98" key={field}>

@@ -129,10 +129,10 @@ export function register(input: {
   });
 }
 
-export function login(email: string, password: string, remember?: boolean, admin_code?: string): Promise<LoginResponse> {
+export function login(email: string, password: string, remember?: boolean): Promise<LoginResponse> {
   return request<LoginResponse>('/api/auth/login', {
     method: 'POST',
-    body: { email, password, remember, admin_code },
+    body: { email, password, remember },
   });
 }
 
