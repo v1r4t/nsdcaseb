@@ -17,10 +17,12 @@ apex intentionally still serves the teaser.
 
 ## Front end: NSDC 96
 
-The full club site is a Windows 95/98 desktop: boot screen, Bliss wallpaper,
-desktop icons, stacked windows, taskbar, Start menu and shutdown. Every section
-is a window backed by the real API — events and registration, archive, projects,
-recruitment, accounts and the hidden `/admin` door.
+The full club site is a Windows 95/98 desktop: boot screen, 98 logon screen,
+Bliss wallpaper, desktop icons, stacked windows, taskbar, Start menu and
+shutdown. The logon offers sign in, create account, password reset and continue
+as guest. Every section is a window backed by the real API — events and
+registration, archive, projects, recruitment, accounts and the hidden `/admin`
+door.
 
 The desktop lives in `site/src/desktop/` (plain 98 CSS, no Tailwind). The admin
 console is the one bridged screen: `/admin` unlocks the 98 Control Panel, which

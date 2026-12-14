@@ -20,8 +20,9 @@ is. If the branch wins, the same app can replace `site/` on `main` later.
 
 - Keep every public route and feature working against the real API.
 - Keep the full admin console working, tab for tab.
-- Keep the NSDC 96 shell: boot, wallpaper, desktop icons, window manager,
-  taskbar, Start menu, shutdown.
+- Keep the NSDC 96 shell: boot, 98 logon, wallpaper, desktop icons, window
+  manager, taskbar, Start menu, shutdown. The logon offers sign in, create
+  account, password reset and continue as guest.
 - Keep real URLs (`/registrations/:id`, `/projects/:id`, `/verify-email`, …),
   so existing links, QR codes and emailed tokens do not change.
 - Keep the hidden `/admin` 404 door and server-side role checks.
@@ -389,6 +390,10 @@ control that does nothing is not done.
   stay; demo-only Forms and fake filesystem views go.
 - The theme shell is ported to TypeScript rather than left as `.jsx`.
 - Boot runs once per tab session, and not on token-bearing routes.
+- After boot, `/` shows the 98 logon when no session exists. It offers sign in,
+  create account, password reset and continue as guest, and remembers the choice
+  for the tab. Deep links, auth routes and a live session go straight to the
+  desktop.
 - `worker/meta.ts` gains only the static route/sitemap entries for `/about`,
   `/team` and `/achievements`; no API or schema changes.
 - Guests answer required event questions; guest cancellation is hidden because
