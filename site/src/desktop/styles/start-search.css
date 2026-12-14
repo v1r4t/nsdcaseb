@@ -1,0 +1,26 @@
+/* Start menu search (interaction roadmap, phase 1 item 5) */
+
+.start-menu__search {
+  padding: 2px 2px 4px;
+}
+
+.start-menu__search-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.start-menu__search-results {
+  padding: 1px 0 2px;
+}
+
+.start-menu__subitem--active:not(:disabled) {
+  background: #000080;
+  color: #ffffff;
+  outline: none;
+}
+
+.start-menu__no-results {
+  padding: 5px 8px;
+  color: #404040;
+  font-style: italic;
+}

@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import DesktopApp from './desktop/DesktopApp';
 import './desktop/styles/win96.css';
 import './desktop/styles/os.css';
+import './desktop/styles/start-search.css';
 import './desktop/styles/apps.css';
 import './desktop/styles/custom.css';
 import './desktop/styles/recruit.css';
