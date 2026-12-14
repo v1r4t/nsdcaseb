@@ -19,10 +19,22 @@ export const KNOWN_STATIC_ROUTES: readonly string[] = [
   '/recruit',
   '/archive',
   '/projects',
+  '/about',
+  '/team',
+  '/achievements',
 ];
 
 /** Routes listed in /sitemap.xml. Auth pages are excluded deliberately. */
-export const SITEMAP_STATIC_ROUTES: readonly string[] = ['/', '/registrations', '/recruit', '/archive', '/projects'];
+export const SITEMAP_STATIC_ROUTES: readonly string[] = [
+  '/',
+  '/registrations',
+  '/recruit',
+  '/archive',
+  '/projects',
+  '/about',
+  '/team',
+  '/achievements',
+];
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const EVENT_ROUTE_RE = /^\/registrations\/([^/]+)\/?$/;
@@ -97,6 +109,24 @@ const ROUTE_COPY: Record<string, RouteCopy> = {
     description:
       'Apply to join the National Student Data Corps at Amrita Vishwa Vidyapeetham, Bengaluru. Open to 1st, 2nd and 3rd-year students of all branches. Check your application status here.',
     label: 'Recruit',
+  },
+  '/about': {
+    title: 'About — NSDC',
+    description:
+      'About the NSDC chapter at Amrita Vishwa Vidyapeetham, Bengaluru — what the club does and how it started.',
+    label: 'About',
+  },
+  '/team': {
+    title: 'Team — NSDC',
+    description:
+      'The office bearers and mentor of the NSDC chapter at Amrita Vishwa Vidyapeetham, Bengaluru.',
+    label: 'Team',
+  },
+  '/achievements': {
+    title: 'Achievements — NSDC',
+    description:
+      'Awards, hackathon results and community milestones from the NSDC chapter at Amrita Bengaluru.',
+    label: 'Achievements',
   },
 };
 
