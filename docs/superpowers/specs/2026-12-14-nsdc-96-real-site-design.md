@@ -371,13 +371,14 @@ control that does nothing is not done.
 - **Boot friction on emailed links.** Skip boot for `verify-email` and
   `reset-password` routes; boot once per tab elsewhere.
 - **SEO continuity.** `worker/meta.ts` gains the three new static routes in its
-  known-route, sitemap and route-copy lists; robots keeps `Disallow: /admin`.
-  The admin document is a known asset but not a sitemap entry. Keep per-window
-  metadata and the static fallback. The desktop look does not remove real
+  known-route, sitemap and route-copy lists; robots disallows `/admin` and
+  `/admin-console.html`. The admin document is a known asset but not a sitemap
+  entry. Keep the static fallback. The desktop look does not remove real
   headings.
-- **Admin frame CSP.** `frame-ancestors` moves from `'none'` to `'self'` and
-  `frame-src` gains `'self'` so the desktop can frame the admin document. Any
-  other origin is still refused.
+- **Admin frame CSP.** Ordinary pages keep `frame-ancestors 'none'` and retain
+  the YouTube frame source for archive embeds. Only `/admin-console.html` gets
+  `frame-ancestors 'self'` (and no frame source), plus `X-Robots-Tag: noindex`.
+  Any other origin is still refused.
 - **Stale open windows.** Refetch on focus and on a shared data-version bump
   after mutations; clear the cached site state and Find index.
 

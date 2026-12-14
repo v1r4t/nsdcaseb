@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -86,14 +86,30 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
+  // Every refetch gets a sequence number so a slow register response cannot
+  // overwrite the newer cancel response (or another event opened in place).
+  const refreshSeq = useRef(0);
 
   // The detail window is reused when another event is opened, so a receipt
   // from the previous sheet must not follow it across.
   useEffect(() => {
+    refreshSeq.current += 1;
     setStatus(null);
     setNotice('');
     setFormError('');
   }, [id]);
+
+  // A guest may become a member while this window is open. Clear the guest
+  // receipt and prefill from the new identity; the registration fetch below
+  // then decides which controls are correct for that account.
+  useEffect(() => {
+    refreshSeq.current += 1;
+    setStatus(null);
+    setNotice('');
+    setFormError('');
+    setName(user?.name ?? '');
+    setRegNumber(user?.reg_number ?? '');
+  }, [user]);
 
   useEffect(() => {
     if (mine?.registration) setStatus(mine.registration.status);
@@ -116,19 +132,17 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
   }, [data]);
 
   useEffect(() => {
-    if (!user) return;
-    setName((current) => current || user.name || '');
-    setRegNumber((current) => current || user.reg_number || '');
-  }, [user]);
-
-  useEffect(() => {
     setPosterFailed(false);
   }, [event?.id, event?.poster_url]);
 
   const refreshEvent = async () => {
     if (!id) return;
+    const seq = ++refreshSeq.current;
     try {
       const next = await getEvent(id);
+      // Ignore a response that lost the race with a later action (or a new
+      // event): the newest request owns the sheet.
+      if (seq !== refreshSeq.current) return;
       setFreshEvent({ id, event: next.event });
     } catch {
       // Keep the sheet and the registration receipt on screen; the action

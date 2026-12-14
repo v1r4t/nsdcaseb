@@ -196,6 +196,27 @@ describe('EventDetailApp', () => {
     expect(screen.getByRole('button', { name: 'Cancel registration' })).toBeInTheDocument();
   });
 
+  it('clears a guest receipt when a member session arrives', async () => {
+    session.current = null;
+    getEvent.mockResolvedValue({ event: eventDetail() });
+    registerForEvent.mockResolvedValue({ status: 'registered' });
+    const user = userEvent.setup();
+
+    const { rerender } = renderApp();
+
+    await user.type(await screen.findByLabelText('Full name'), 'Guest Person');
+    await user.type(screen.getByLabelText('Register number'), 'BL.EN.U4CSE21003');
+    await user.click(screen.getByRole('button', { name: 'Register' }));
+    expect(await screen.findByText(/Guest registration cannot be cancelled from here/)).toBeInTheDocument();
+
+    session.current = { name: 'Ada Lovelace', reg_number: 'BL.EN.U4CSE21001' };
+    rerender(appTree('evt-1'));
+
+    expect(await screen.findByRole('button', { name: 'Register' })).toBeInTheDocument();
+    expect(screen.queryByText(/Guest registration cannot be cancelled from here/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Full name')).toHaveValue('Ada Lovelace');
+  });
+
   it('keeps the guest cancellation hint on the club email', async () => {
     session.current = null;
     getEvent.mockResolvedValue({ event: eventDetail() });
