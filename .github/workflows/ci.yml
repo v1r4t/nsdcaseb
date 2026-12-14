@@ -264,20 +264,24 @@ jobs:
             fail=1
           fi
 
-          if curl -sS --max-time 20 -H 'cache-control: no-cache' "$BASE/registrations" \
-               | grep -q 'rel="canonical" href="https://preview.nsdcaseb.xyz/registrations"'; then
+          # Capture bodies before matching: piping curl into `grep -q` lets grep
+          # exit on first match, SIGPIPEs curl ("Failed writing body") and, under
+          # `set -o pipefail`, fails the check on a perfectly good page.
+          registrations=$(curl -sS --max-time 20 -H 'cache-control: no-cache' "$BASE/registrations" || true)
+          if grep -q 'rel="canonical" href="https://preview.nsdcaseb.xyz/registrations"' <<<"$registrations"; then
             echo "canonical ok"
           else
             echo "::error::canonical on /registrations is not the preview origin"
             fail=1
           fi
 
-          if ! curl -sS --max-time 20 "$BASE/sitemap.xml" | grep -q '<loc>https://preview.nsdcaseb.xyz'; then
+          sitemap=$(curl -sS --max-time 20 "$BASE/sitemap.xml" || true)
+          if ! grep -q '<loc>https://preview.nsdcaseb.xyz' <<<"$sitemap"; then
             echo "::error::sitemap does not advertise the preview origin (teaser still serving?)"
             fail=1
           fi
-          if ! curl -sS -D - -o /dev/null --max-time 20 "$BASE/sitemap.xml" \
-               | grep -Eqi '^content-type: application/xml'; then
+          sm_headers=$(curl -sS -D - -o /dev/null --max-time 20 "$BASE/sitemap.xml" || true)
+          if ! grep -Eqi '^content-type: application/xml' <<<"$sm_headers"; then
             echo "::error::sitemap is not XML"
             fail=1
           fi
