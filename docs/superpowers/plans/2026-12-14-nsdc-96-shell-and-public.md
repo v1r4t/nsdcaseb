@@ -1,12 +1,12 @@
-# NSDC 96 Shell + Public Site Implementation Plan
+# NSDC Shell + Public Site Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Put the NSDC 96 desktop over the real public site on `feat/nsdc-96`, with real content, events, projects, archive and accounts, then merge it into `main`.
+**Goal:** Put the NSDC desktop over the real public site on `feat/nsdc-96`, with real content, events, projects, archive and accounts, then merge it into `main`.
 
-**Architecture:** Keep the existing `site/src/lib` API clients and worker. Add a `site/src/desktop/` app built from the NSDC 96 shell; `site/src/main.tsx` mounts it under `BrowserRouter` + `AuthProvider`. Demo apps and `DemoStore` are not copied. Public apps read the real API; unwired apps stay out of the desktop until they work.
+**Architecture:** Keep the existing `site/src/lib` API clients and worker. Add a `site/src/desktop/` app built from the NSDC shell; `site/src/main.tsx` mounts it under `BrowserRouter` + `AuthProvider`. Demo apps and `DemoStore` are not copied. Public apps read the real API; unwired apps stay out of the desktop until they work.
 
-**Tech Stack:** Vite 8, React 19, React Router 7, plain CSS (NSDC 96), Vitest + Testing Library, existing TypeScript API clients.
+**Tech Stack:** Vite 8, React 19, React Router 7, plain CSS (NSDC), Vitest + Testing Library, existing TypeScript API clients.
 
 **Spec:** `docs/superpowers/specs/2026-12-14-nsdc-96-real-site-design.md`
 
@@ -36,7 +36,7 @@
 - Create: `site/src/desktop/DesktopApp.tsx`, `site/src/desktop/data/club.ts`, `site/src/desktop/lib/useAsync.ts`
 - Replace: `site/src/main.tsx`
 - Modify: `site/index.html`, `site/tsconfig.json`, `vitest.config.ts`, `site/src/desktop/os/apps.jsx`, `site/src/desktop/os/StartMenu.jsx`, `site/src/desktop/os/WindowLayer.jsx`, `site/src/desktop/os/Window.jsx`, `site/src/desktop/os/Window.test.jsx`
-- Copy: NSDC 96 `src/os`, `src/styles`, `src/assets/bliss.jpg` into `site/src/desktop/`
+- Copy: NSDC `src/os`, `src/styles`, `src/assets/bliss.jpg` into `site/src/desktop/`
 
 **Interfaces:**
 - `DesktopApp(): JSX.Element` wraps `<AuthProvider><OS /></AuthProvider>`.
@@ -48,7 +48,7 @@
 - [ ] Rewrite the app registry to real routes and only apps built in this plan.
 - [ ] Replace `DemoStore` use in StartMenu with `useAuth`; real socials in the menu.
 - [ ] Run `npm run build:site`, `npm run typecheck:site`, `npm test`; fix until green.
-- [ ] Commit: `feat: mount NSDC 96 desktop shell`.
+- [ ] Commit: `feat: mount NSDC desktop shell`.
 
 ### Task 2: Real content windows
 

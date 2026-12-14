@@ -7,22 +7,22 @@ Two surfaces live in this repo:
 | Surface | Worker | Content |
 | --- | --- | --- |
 | `nsdcaseb.xyz`, `www.nsdcaseb.xyz` | `nsdcaseb` (teaser) | coming-soon page + launch-list signup |
-| `preview.nsdcaseb.xyz` | `nsdcaseb-staging` | the full club site |
-| production site (prepared) | `nsdcaseb-site` | full site, deployed but not yet attached to the apex |
+| `preview.nsdcaseb.xyz` | `nsdcaseb-staging` | the full club site (NSDC desktop) |
+| production site (prepared) | `nsdcaseb-site` | full NSDC site, deployed but not yet attached to the apex |
 
 Production cutover (moving the apex/`www` domains from the teaser to
 `nsdcaseb-site`) is planned and rehearsed in
 [`docs/production-cutover.md`](docs/production-cutover.md). Until that flip, the
 apex intentionally still serves the teaser.
 
-## Front end: NSDC 96
+## Front end: NSDC
 
 The full club site is a Windows 95/98 desktop: boot screen, 98 logon screen,
 Bliss wallpaper, desktop icons, stacked windows, taskbar, Start menu and
 shutdown. The logon offers sign in, create account, password reset and continue
-as guest. Every section is a window backed by the real API — events and
-registration, archive, projects, recruitment, accounts and the hidden `/admin`
-door.
+as guest. Every section is a window backed by the real API — about, team,
+achievements, events and registration, archive, projects, recruitment, accounts
+and the hidden `/admin` door.
 
 The desktop lives in `site/src/desktop/` (plain 98 CSS, no Tailwind). The admin
 console is the one bridged screen: `/admin` unlocks the 98 Control Panel, which
@@ -33,7 +33,7 @@ is lost while the tabs are ported. The design and decisions are in
 ## Stack
 
 - Vite + React 19 + TypeScript (strict)
-- NSDC 96 desktop: plain CSS, pixel icons, real windows (`site/src/desktop/`)
+- NSDC desktop: plain CSS, pixel icons, real windows (`site/src/desktop/`)
 - Ink-on-paper design kit remains for the admin console bridge (`design/README.md`)
 - Three.js teaser globe; GSAP-driven teaser motion
 - Cloudflare Workers + D1 (SQLite) + KV
@@ -48,12 +48,13 @@ src/                  teaser app (apex until cutover)
   components/Hero.tsx, Loader.tsx, NotifyForm.tsx, …
   three/DataGlobe.ts
 site/                 full club site app (builds to dist-site/)
-  src/pages/          Landing, Registrations, EventDetail, Recruit, Archive,
-                      Projects, ProjectDetail, Media→Archive, Login, Register, Admin
-  src/components/     header, palette, room/story sections, archive carousel,
-                      admin panels
+  src/desktop/        NSDC desktop: boot/logon, windows, taskbar, Start
+                      menu, apps, 98 CSS, Bliss wallpaper
+  src/pages/Admin.tsx admin console document served at /admin-console.html
+  src/components/admin/ admin panels used by that console
   src/lib/            typed API clients, auth, search, image variants, eggs
-  index.html
+  src/App.tsx         legacy ink-on-paper routes (kept; not mounted by the desktop)
+  index.html, admin-console.html
 worker/               Cloudflare Workers
   index.ts            teaser worker
   staging.ts          full-site router (also used by production config)
@@ -149,7 +150,8 @@ Public:
 ```
 
 `/admin` is deliberately a **404** until the middle `0` of the `404` is clicked,
-which unlocks the admin console in place. Auth and role checks run server-side.
+which opens the 98 Control Panel and frames `/admin-console.html`. Auth and role
+checks run server-side.
 
 Admin tabs: Overview, Events, Registrations, Recruitment, Email, Projects,
 Gallery, Content, Accounts.
@@ -259,7 +261,8 @@ accessibility baselines live in [`docs/baseline.md`](docs/baseline.md).
   GSAP is under its own standard licence, not MIT.
 - **Fonts**: Bespoke Serif and Switzer (Indian Type Foundry / Fontshare) are
   under the ITF Free Font License; Geist Mono (Vercel) is SIL OFL 1.1. The
-  notices are in
+  desktop uses the system UI stack (Tahoma / MS Sans Serif / Segoe UI); the kit
+  faces stay in `public/fonts/` for the framed admin console. The notices are in
   [`public/fonts/FONTSHARE-LICENSE.txt`](public/fonts/FONTSHARE-LICENSE.txt) and
   [`public/fonts/OFL.txt`](public/fonts/OFL.txt). The ITF licence permits
   self-hosting but not modifying or redistributing the font files.

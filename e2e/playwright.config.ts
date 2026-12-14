@@ -26,7 +26,10 @@ const projects =
 
 export default defineConfig({
   testDir: '.',
-  testMatch: ['**/*.spec.ts'],
+  // The production front end is the NSDC desktop, so only its specs run.
+  // The top-level e2e/*.spec.ts files still assert the retired ink-on-paper
+  // site; they are kept for reference but excluded here.
+  testMatch: ['nsdc96/**/*.spec.ts'],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,

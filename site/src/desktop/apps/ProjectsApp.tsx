@@ -6,6 +6,7 @@ import { useAsync } from '../lib/useAsync';
 import Explorer from '../os/Explorer';
 import { Icon } from '../os/icons';
 import { Button } from '../os/ui';
+import { useMediaQuery } from '../os/useMediaQuery';
 import { useWindows } from '../os/WindowManager';
 
 const STATUS_LABEL: Record<Project['status'], string> = {
@@ -21,6 +22,8 @@ export default function ProjectsApp({ windowId }: { windowId: string }) {
   const [selected, setSelected] = useState<string | null>(null);
   const { openApp } = useWindows();
   const navigate = useNavigate();
+  // Matches the breakpoint where the Explorer hides its preview pane.
+  const compact = useMediaQuery('(max-width: 720px)');
 
   const shown = status === 'all' ? projects : projects.filter((project) => project.status === status);
   const project = shown.find((item) => item.id === selected) ?? shown[0];
@@ -107,7 +110,16 @@ export default function ProjectsApp({ windowId }: { windowId: string }) {
               type="button"
               className="tile"
               aria-selected={project?.id === item.id}
-              onClick={() => setSelected(item.id)}
+              onClick={(clickEvent) => {
+                // A tap (detail > 0) opens the detail on compact screens, where
+                // the preview pane is hidden. Enter/Space activation arrives as
+                // a click with detail 0 and must keep selecting, like desktop.
+                if (compact && clickEvent.detail > 0) {
+                  openProject(item.id);
+                  return;
+                }
+                setSelected(item.id);
+              }}
               onDoubleClick={() => openProject(item.id)}
             >
               <Icon name="chart" size={32} />

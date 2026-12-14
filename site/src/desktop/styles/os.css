@@ -41,6 +41,13 @@
   text-align: center;
 }
 
+.boot__emblem {
+  width: clamp(96px, 14vw, 132px);
+  height: auto;
+  margin-bottom: 2px;
+  filter: drop-shadow(2px 2px 0 #000080);
+}
+
 .boot__logo h1 {
   margin-top: 10px;
   color: #ffffff;

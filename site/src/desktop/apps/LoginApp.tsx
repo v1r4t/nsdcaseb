@@ -87,7 +87,7 @@ export default function LoginApp({ windowId }: { windowId: string }) {
           <h1 className="sr-only">{mode === 'signin' ? 'Log in' : 'Reset your password'}</h1>
           <p className="auth-dialog__text">
             {mode === 'signin'
-              ? 'Type your email and password to log on to NSDC 96.'
+              ? 'Type your email and password to log on to NSDC.'
               : 'Enter your email and we will send a reset link if the address is registered.'}
           </p>
 

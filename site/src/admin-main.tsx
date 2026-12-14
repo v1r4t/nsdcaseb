@@ -22,7 +22,7 @@ function AdminBridge() {
     return (
       <div className="admin-bridge__state">
         <h1>Administrator logon required</h1>
-        <p>Sign in from the NSDC 96 desktop as an office bearer, then reopen Control Panel.</p>
+        <p>Sign in from the NSDC desktop as an office bearer, then reopen Control Panel.</p>
       </div>
     );
   }

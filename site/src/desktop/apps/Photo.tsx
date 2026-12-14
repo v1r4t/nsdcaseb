@@ -19,7 +19,7 @@ export default function Photo({ item, variant = 'thumb', showCaption = false }: 
   return (
     <div className={`photo photo--${variant} ${failed ? 'photo--fallback' : ''}`}>
       {failed ? (
-        <span>{showCaption ? label : 'NSDC 96'}</span>
+        <span>{showCaption ? label : 'NSDC'}</span>
       ) : (
         <img
           src={sources.src}

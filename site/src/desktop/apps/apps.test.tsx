@@ -1,14 +1,18 @@
+import type { ReactNode } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Project } from '../../lib/projects';
 import { WindowManagerProvider } from '../os/WindowManager';
 import { routeForPath } from '../os/apps';
 import EventsApp from './EventsApp';
+import ProjectsApp from './ProjectsApp';
 import RecruitApp from './RecruitApp';
 
-const { listEvents, loadSiteState, submitApplication, lookupStatus } = vi.hoisted(() => ({
+const { listEvents, listProjects, loadSiteState, submitApplication, lookupStatus } = vi.hoisted(() => ({
   listEvents: vi.fn(),
+  listProjects: vi.fn(),
   loadSiteState: vi.fn(),
   submitApplication: vi.fn(),
   lookupStatus: vi.fn(),
@@ -17,6 +21,11 @@ const { listEvents, loadSiteState, submitApplication, lookupStatus } = vi.hoiste
 vi.mock('../../lib/events', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/events')>();
   return { ...actual, listEvents };
+});
+
+vi.mock('../../lib/projects', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/projects')>();
+  return { ...actual, listProjects };
 });
 
 vi.mock('../../lib/site', () => ({ loadSiteState }));
@@ -34,6 +43,99 @@ function renderEvents() {
       </WindowManagerProvider>
     </MemoryRouter>,
   );
+}
+
+const nativeMatchMedia = window.matchMedia;
+
+/**
+ * jsdom ships no `matchMedia`, so `useMediaQuery` always reports desktop.
+ * Stub it to report the breakpoint the Explorer CSS uses to hide the preview
+ * pane, and restore the original after each test.
+ */
+function stubCompactViewport() {
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes('max-width: 720px'),
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+}
+
+afterEach(() => {
+  if (nativeMatchMedia) {
+    window.matchMedia = nativeMatchMedia;
+  } else {
+    delete (window as unknown as Record<string, unknown>).matchMedia;
+  }
+});
+
+function LocationProbe() {
+  const location = useLocation();
+  return <p data-testid="location">{location.pathname}</p>;
+}
+
+function renderApp(ui: ReactNode, path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <WindowManagerProvider apps={{}}>
+        {ui}
+        <LocationProbe />
+      </WindowManagerProvider>
+    </MemoryRouter>,
+  );
+}
+
+function expectPath(path: string) {
+  expect(screen.getByTestId('location').textContent).toBe(path);
+}
+
+async function eventRow(name: RegExp): Promise<HTMLElement> {
+  const cell = await screen.findByRole('cell', { name });
+  const row = cell.closest('tr');
+  if (!row) throw new Error(`No event row for ${name}`);
+  return row;
+}
+
+function projectTile(name: RegExp): Promise<HTMLElement> {
+  return screen.findByRole('button', { name });
+}
+
+function eventFixture(id: string, title: string) {
+  return {
+    id,
+    title,
+    description: `${title} description`,
+    starts_at: '2026-10-17T09:00:00Z',
+    ends_at: '2026-10-17T17:00:00Z',
+    registration_open: true,
+    spots_left: 10,
+    capacity: 20,
+    venue: 'Bengaluru',
+    poster_url: null,
+    poster_variants: null,
+    mine: null,
+  };
+}
+
+function projectFixture(id: string, title: string): Project {
+  return {
+    id,
+    title,
+    summary: `${title} summary`,
+    description: `${title} description`,
+    stack: ['React'],
+    url: null,
+    cover_url: null,
+    status: 'active',
+    event_id: null,
+    author: 'NSDC',
+    featured: false,
+    sort_order: 0,
+  };
 }
 
 describe('routeForPath', () => {
@@ -93,6 +195,97 @@ describe('EventsApp', () => {
     renderEvents();
     expect(await screen.findByText('The server did not answer. Try again.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+});
+
+describe('EventsApp detail opening', () => {
+  beforeEach(() => {
+    listEvents.mockReset();
+    listEvents.mockResolvedValue({
+      events: [eventFixture('evt-1', 'First event'), eventFixture('evt-2', 'Second event')],
+    });
+  });
+
+  it('selects on click and opens on double-click on desktop', async () => {
+    const user = userEvent.setup();
+    renderApp(<EventsApp windowId="w1" />, '/events');
+
+    const row = await eventRow(/Second event/);
+    await user.click(row);
+    expect(row).toHaveAttribute('aria-selected', 'true');
+    expectPath('/events');
+
+    await user.dblClick(row);
+    expectPath('/registrations/evt-2');
+  });
+
+  it('opens the detail on a single tap on a compact viewport', async () => {
+    stubCompactViewport();
+    const user = userEvent.setup();
+    renderApp(<EventsApp windowId="w1" />, '/events');
+
+    await user.click(await eventRow(/Second event/));
+    expectPath('/registrations/evt-2');
+  });
+
+  it('keeps Enter selecting on a compact viewport', async () => {
+    stubCompactViewport();
+    const user = userEvent.setup();
+    renderApp(<EventsApp windowId="w1" />, '/events');
+
+    const row = await eventRow(/Second event/);
+    row.focus();
+    await user.keyboard('{Enter}');
+
+    expect(row).toHaveAttribute('aria-selected', 'true');
+    expectPath('/events');
+  });
+});
+
+describe('ProjectsApp detail opening', () => {
+  beforeEach(() => {
+    listProjects.mockReset();
+    listProjects.mockResolvedValue({
+      projects: [
+        projectFixture('proj-1', 'First project'),
+        projectFixture('proj-2', 'Second project'),
+      ],
+    });
+  });
+
+  it('selects on click and opens on double-click on desktop', async () => {
+    const user = userEvent.setup();
+    renderApp(<ProjectsApp windowId="w1" />, '/projects');
+
+    const tile = await projectTile(/Second project/);
+    await user.click(tile);
+    expect(tile).toHaveAttribute('aria-selected', 'true');
+    expectPath('/projects');
+
+    await user.dblClick(tile);
+    expectPath('/projects/proj-2');
+  });
+
+  it('opens the case sheet on a single tap on a compact viewport', async () => {
+    stubCompactViewport();
+    const user = userEvent.setup();
+    renderApp(<ProjectsApp windowId="w1" />, '/projects');
+
+    await user.click(await projectTile(/Second project/));
+    expectPath('/projects/proj-2');
+  });
+
+  it('keeps Enter selecting on a compact viewport', async () => {
+    stubCompactViewport();
+    const user = userEvent.setup();
+    renderApp(<ProjectsApp windowId="w1" />, '/projects');
+
+    const tile = await projectTile(/Second project/);
+    tile.focus();
+    await user.keyboard('{Enter}');
+
+    expect(tile).toHaveAttribute('aria-selected', 'true');
+    expectPath('/projects');
   });
 });
 

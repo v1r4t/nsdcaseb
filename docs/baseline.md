@@ -1,19 +1,30 @@
-# Baseline — ink-on-paper preview site
+# Baseline — NSDC desktop preview site
 
-Date: **2026-10-31**. Measured with Node v24.14.0, npm 11.9.0 and Vite 8.3.1
+> **Current front end (2026-12-14).** `preview.nsdcaseb.xyz` serves the
+> **NSDC** Windows 98 desktop: boot screen, 98 logon, Bliss wallpaper,
+> windows, taskbar, Start menu, and `/admin` opening the Control Panel that
+> frames `/admin-console.html`. The 2026-10-31 measurements below were taken on
+> the retired ink-on-paper front end and are kept as history. Re-measure the
+> desktop bundle before citing any number for the current site.
+
+Measurement date: **2026-10-31**. Measured with Node v24.14.0, npm 11.9.0 and Vite 8.3.1
 from the repo root with:
 
 ```bash
 npm run build:site     # vite build -c site/vite.config.ts
 ```
 
-All sizes below are from that fresh build of the current working tree
-(`dist-site/`). This supersedes every earlier baseline in this file. The
-preview is still the ink-on-paper system, but the WebGL globe is **back on the
-landing page as a lazy-only chunk** — read "Retired architecture" at the end
-before quoting any older table.
+All sizes below are from that 2026-10-31 build of the ink-on-paper front end
+(`dist-site/`) and are kept as history. This supersedes every earlier baseline
+in this file. At the time the WebGL globe was **back on the landing page as a
+lazy-only chunk** — read "Retired architecture" at the end before quoting any
+older table.
 
-## Current architecture (`site/`, preview.nsdcaseb.xyz)
+## Architecture measured 2026-10-31 (`site/`, ink-on-paper — historical)
+
+Everything in this section describes the retired ink-on-paper build. The
+current desktop lives in `site/src/desktop/` and uses plain 98 CSS, not
+Tailwind.
 
 ### Design language
 
@@ -38,8 +49,9 @@ before quoting any older table.
 
 `design/tokens.css` declares the faces with `font-display: swap` and maps
 `--font-display`, `--font-serif`, `--font-sans`, `--font-mono`.
-`site/index.html` preloads only Bespoke Serif regular and Switzer regular.
-Tailwind (`site/tailwind.config.js`) exposes `paper/ink/faint/seal/quiet/
+`site/index.html` now preloads no fonts; the desktop uses the system UI stack,
+and the Bespoke Serif / Switzer files remain in `public/fonts/` for the framed
+admin console. Tailwind (`site/tailwind.config.js`) exposes `paper/ink/faint/seal/quiet/
 footer-muted/footer-accent`, the same font families, and the kit utilities
 `.mono`, `.mono-sm`, `.serif`, `.sans`, `.hairline`, `.wrap`, `.statement`,
 `.statement-sm`.
@@ -176,11 +188,12 @@ opens the Email tab.
 
 The preview reviewed on 2026-10-31 (`e3babbc5`) served a **424.10 kB**
 (127.9 kB brotli) entry, `index-D1s5uPX6.js`, and
-`GlobeNarrative-cWxo_9Dq.js` at **545.14 kB** (138.2 kB brotli). The current
-tree builds a 417.60 kB entry (`index-DpuELuj0.js`) because landing/admin code
-changed after that deployment; the globe chunk is unchanged. Cite ~424 kB only
-for the deployed preview, ~418 kB for the current tree — both are the same
-architecture, and neither number includes the lazy globe.
+`GlobeNarrative-cWxo_9Dq.js` at **545.14 kB** (138.2 kB brotli). The tree at
+measurement time built a 417.60 kB entry (`index-DpuELuj0.js`) because
+landing/admin code changed after that deployment; the globe chunk was
+unchanged. Cite ~424 kB only for that deployed preview, ~418 kB for the tree at
+measurement time — both were the same architecture, and neither number includes
+the lazy globe.
 
 ## Asset caching (Workers static assets)
 
@@ -200,10 +213,10 @@ serve files. The current rules:
 
 - `/assets/*` is safe because Vite fingerprints every filename; a deploy
   produces a new name, so a one-year immutable cache cannot serve stale code.
-- `/fonts/*` is deliberately included (typography is part of the first paint).
-  Font filenames are **not** hashed, so replacing a face must also rename the
-  file or add a version query, otherwise returning visitors keep the old bytes
-  for a year.
+- `/fonts/*` is deliberately included for the framed admin console (the desktop
+  itself uses system UI fonts). Font filenames are **not** hashed, so replacing
+  a face must also rename the file or add a version query, otherwise returning
+  visitors keep the old bytes for a year.
 - **HTML is deliberately not listed.** It keeps the Workers default
   `Cache-Control: public, max-age=0, must-revalidate`, so navigation always
   revalidates. The worker-generated HTML paths keep that too: the event pages
@@ -215,13 +228,17 @@ serve files. The current rules:
 
 ## Retired / superseded numbers (history only)
 
+- The 2026-10-31 ink-on-paper tables above describe the front end that the
+  NSDC desktop replaced. They are history; the desktop bundle and font
+  preloads differ (no Tailwind, no Bespoke/Switzer preloads).
 - The 2026-10-22 dark-editorial table ("main 356 kB + GlobeNarrative 531 kB /
   three.js") describes the **pre-redesign** site. It is history, not a
   baseline for this build.
 - The 407.99 kB entry (`index-Ca67FsrO.js`) and the "no `three` chunk" claim
-  described the brief no-globe build. Both are superseded: the current entry is
-  417.60 kB and `three` ships inside the lazy `GlobeNarrative` chunk. Do not
-  cite "there is no three chunk" as a property of the current preview.
+  described the brief no-globe build. Both were superseded within the
+  ink-on-paper period: the 2026-10-31 entry was 417.60 kB and `three` shipped
+  inside the lazy `GlobeNarrative` chunk. Neither describes the current NSDC
+  desktop.
 - The 617.72 kB / 206.42 kB entry is the **before** row of the earlier split,
   not a globe build.
 - The old dark fonts, dark page ground, `/media` page (now a redirect to
@@ -267,7 +284,7 @@ curl -sI https://preview.nsdcaseb.xyz/assets/<entry>.js   # immutable, max-age=3
 curl -sI https://preview.nsdcaseb.xyz/                    # public, max-age=0, must-revalidate
 ```
 
-Record raw/gzip for the entry, CSS, `GlobeNarrative`, `RoomScene`,
-`RoomInstrument`, `room` and `Cursor`; for route work also cold-load one lazy
-route (`/registrations`, `/archive`, `/recruit`) and confirm the globe chunk is
-not requested.
+For the current desktop, record raw/gzip for the entry and CSS plus the size of
+`site/src/desktop/assets/bliss.jpg`; cold-load `/` and one window route
+(`/registrations`, `/archive`, `/recruit`) and confirm no kit font is
+preloaded.
