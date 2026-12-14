@@ -1,0 +1,69 @@
+/*
+ * The admin console is the one screen kept as the ink-on-paper app for now.
+ * These overrides make it sit quietly inside the 98 window: gray ground,
+ * Tahoma, square edges, navy selection. No layout is changed.
+ */
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  background: #c0c0c0;
+  color: #000;
+  font-family: Tahoma, "MS Sans Serif", "Segoe UI", sans-serif;
+}
+
+* {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.admin-bridge__state {
+  max-width: 34rem;
+  margin: 0;
+  padding: 18px;
+  background: #c0c0c0;
+}
+
+.admin-bridge__state h1 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.admin-bridge__state p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* The console's own container: quiet it down without hiding actions. */
+body .wrap {
+  max-width: none;
+  padding: 12px;
+}
+
+body .font-display,
+body .statement,
+body .statement-sm {
+  font-family: Tahoma, "MS Sans Serif", "Segoe UI", sans-serif !important;
+  letter-spacing: 0 !important;
+}
+
+body .btn-primary,
+body .btn-ghost {
+  border: 1px solid #808080;
+  background: #c0c0c0;
+  color: #000;
+  padding: 4px 10px;
+  font-family: Tahoma, "MS Sans Serif", "Segoe UI", sans-serif;
+  font-size: 12px;
+}
+
+body input,
+body select,
+body textarea {
+  background: #fff;
+  border: 1px solid #808080;
+  color: #000;
+  font-family: Tahoma, "MS Sans Serif", "Segoe UI", sans-serif;
+}

@@ -7,6 +7,7 @@ import './desktop/styles/os.css';
 import './desktop/styles/apps.css';
 import './desktop/styles/custom.css';
 import './desktop/styles/recruit.css';
+import './desktop/styles/admin.css';
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Missing #root element in index.html.');

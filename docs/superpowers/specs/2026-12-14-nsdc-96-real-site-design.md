@@ -203,6 +203,12 @@ and the taskbar tray. No second marketing page is built.
   tables, fields, toolbars and dialogs. The TipTap rich-text editor stays (wearing
   98 chrome) so formatting is not lost; poster/gallery uploads keep the existing
   compression and variant code.
+- **Branch bridge:** the first merged branch mounts the complete existing admin
+  console as a same-origin document (`admin-console.html`) inside the Control
+  Panel window. The 98 gate, 404 door, title bar and session stay; the console
+  body is the existing functional app with a 98-tinted stylesheet. Porting each
+  tab to native 98 primitives remains a follow-up so no admin action is lost in
+  the merge.
 - Admin is the largest port; it lands last, tab by tab, and is not considered
   done until every action in the current console has a working equivalent.
 
@@ -364,9 +370,13 @@ control that does nothing is not done.
 - **Boot friction on emailed links.** Skip boot for `verify-email` and
   `reset-password` routes; boot once per tab elsewhere.
 - **SEO continuity.** `worker/meta.ts` gains the three new static routes in its
-  known-route, sitemap and route-copy lists; robots stays untouched. Keep
-  per-window metadata and the static fallback. The desktop look does not remove
-  real headings.
+  known-route, sitemap and route-copy lists; robots keeps `Disallow: /admin`.
+  The admin document is a known asset but not a sitemap entry. Keep per-window
+  metadata and the static fallback. The desktop look does not remove real
+  headings.
+- **Admin frame CSP.** `frame-ancestors` moves from `'none'` to `'self'` and
+  `frame-src` gains `'self'` so the desktop can frame the admin document. Any
+  other origin is still refused.
 - **Stale open windows.** Refetch on focus and on a shared data-version bump
   after mutations; clear the cached site state and Find index.
 
@@ -391,6 +401,9 @@ control that does nothing is not done.
   rather than rebuilt as a separate home page.
 - The old modern-DOM Playwright specs are replaced on this branch and remain on
   `main`.
+- The admin console is bridged through `admin-console.html` in a same-origin
+  frame for this merge; a native 98 port of its tabs follows without removing
+  the bridge until parity is proven.
 
 ## What is left to the builder
 

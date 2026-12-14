@@ -22,6 +22,8 @@ export const KNOWN_STATIC_ROUTES: readonly string[] = [
   '/about',
   '/team',
   '/achievements',
+  // Static admin document, served as an asset and framed by the desktop.
+  '/admin-console.html',
 ];
 
 /** Routes listed in /sitemap.xml. Auth pages are excluded deliberately. */

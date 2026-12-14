@@ -31,8 +31,9 @@ export function contentSecurityPolicy(env: Env): string {
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
-    'frame-src https://www.youtube-nocookie.com',
+    // The admin console is a same-origin document framed by the desktop.
+    "frame-ancestors 'self'",
+    "frame-src 'self' https://www.youtube-nocookie.com",
   ].join('; ');
 }
 

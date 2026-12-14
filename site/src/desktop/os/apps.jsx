@@ -1,5 +1,6 @@
 import AboutApp from '../apps/AboutApp'
 import AchievementsApp from '../apps/AchievementsApp'
+import AdminApp from '../apps/AdminApp'
 import ArchiveApp from '../apps/ArchiveApp'
 import EventDetailApp from '../apps/EventDetailApp'
 import EventsApp from '../apps/EventsApp'
@@ -227,6 +228,18 @@ export const apps = {
     minWidth: 420,
     minHeight: 380,
     Component: RecruitApp,
+    menus: systemMenus,
+  },
+  admin: {
+    title: 'Control Panel',
+    icon: 'control',
+    route: '/admin',
+    heading: 'Admin access',
+    width: 1000,
+    height: 680,
+    minWidth: 640,
+    minHeight: 420,
+    Component: AdminApp,
     menus: systemMenus,
   },
   login: {

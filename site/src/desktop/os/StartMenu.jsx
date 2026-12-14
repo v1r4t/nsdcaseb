@@ -112,6 +112,17 @@ export default function StartMenu({ onClose, onLaunch, onShutdown, onMessage }) 
     />
   ))
 
+  if (user?.role === 'ob') {
+    settings.push(
+      <SubItem
+        key="control-panel"
+        label="Control Panel"
+        icon="control"
+        onClick={() => choose(() => onLaunch('admin'))}
+      />,
+    )
+  }
+
   const favorites = SOCIALS.map((social) => (
     <SubItem
       key={social.id}
@@ -153,7 +164,7 @@ export default function StartMenu({ onClose, onLaunch, onShutdown, onMessage }) 
           onHover={() => setOpenSub('documents')}
           onToggle={() => setOpenSub('documents')}
         />
-        {startSettings.length > 0 && (
+        {settings.length > 0 && (
           <MenuRow
             label="Settings"
             icon="control"
