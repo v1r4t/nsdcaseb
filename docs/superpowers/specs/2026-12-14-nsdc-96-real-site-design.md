@@ -1,7 +1,7 @@
 # NSDC 96 × Real Site — Design
 
 **Date:** 2026-12-14
-**Status:** Proposed — awaiting owner approval
+**Status:** Implemented — merged to `main`
 **Branch:** `feat/nsdc-96`
 **Worktree:** `C:\Amrita\nsdcaseb-96` (cut from `main` at `21b074a`; the uncommitted preview-refresh work in `C:\Amrita\nsdcaseb` is untouched)
 **Visual reference:** `C:\Amrita\HAckathons\New folder\docs\superpowers\specs\2026-12-13-nsdc-96-design.md`
