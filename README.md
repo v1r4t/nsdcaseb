@@ -249,7 +249,9 @@ The full pre-flight, domain-flip, verification and rollback sequence is in
 - **Accounts**: roles, verification, CSV/broadcast tooling.
 
 Operational details live in [`docs/runbook.md`](docs/runbook.md). Performance and
-accessibility baselines live in [`docs/baseline.md`](docs/baseline.md).
+accessibility baselines live in [`docs/baseline.md`](docs/baseline.md). Planned
+desktop interactions live in
+[`docs/interaction-roadmap.md`](docs/interaction-roadmap.md).
 
 ## Licensing
 
