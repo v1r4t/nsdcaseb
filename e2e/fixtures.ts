@@ -226,6 +226,19 @@ export async function setUserRole(
 }
 
 /**
+ * Promote a registered account to office bearer (local D1 only). Use after
+ * registerViaApi/verifyUserEmail: roles are read per request, so the account's
+ * existing session opens Control Panel without another login.
+ */
+export async function makeOfficeBearer(email: string): Promise<void> {
+  const address = safeEmail(email, 'makeOfficeBearer');
+  await executeLocalD1(
+    `UPDATE users SET role = 'ob', is_executive = 1 WHERE email = '${address}';`,
+    `makeOfficeBearer(${address})`,
+  );
+}
+
+/**
  * Register an office bearer through the real auth API: register (member role),
  * verify via local D1 (email delivery is unavailable), promote with a local
  * D1 update, then log in through the API so the request context holds a live
