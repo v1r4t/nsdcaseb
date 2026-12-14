@@ -1,6 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { MediaItem } from '../../lib/media';
-import { galleryFullSources, galleryTileSources } from '../../lib/image-variants';
+import {
+  galleryFullSources,
+  galleryTileSources,
+  galleryVariantDimensions,
+} from '../../lib/image-variants';
 
 interface PhotoProps {
   item: MediaItem;
@@ -8,13 +12,24 @@ interface PhotoProps {
   showCaption?: boolean;
 }
 
+const THUMB_SIZES = '(max-width: 720px) 40vw, 160px';
+const FULL_SIZES = '(max-width: 900px) 90vw, 720px';
+
 export default function Photo({ item, variant = 'thumb', showCaption = false }: PhotoProps) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [item.url, item.variants, variant]);
+
   const sources =
     variant === 'full'
       ? galleryFullSources(item.url, item.variants)
       : galleryTileSources(item.url, item.variants);
+  const dimensions = galleryVariantDimensions(item.variants, variant);
   const label = item.caption || item.title || 'NSDC archive photo';
+  // The viewer's primary image (full variant) loads eagerly; grid tiles stay lazy.
+  const isPrimary = variant === 'full';
 
   return (
     <div className={`photo photo--${variant} ${failed ? 'photo--fallback' : ''}`}>
@@ -24,9 +39,12 @@ export default function Photo({ item, variant = 'thumb', showCaption = false }: 
         <img
           src={sources.src}
           srcSet={sources.srcSet}
-          sizes={variant === 'thumb' ? '(max-width: 720px) 40vw, 160px' : '(max-width: 900px) 90vw, 720px'}
-          alt={variant === 'full' ? label : ''}
-          loading={variant === 'thumb' ? 'lazy' : 'eager'}
+          sizes={isPrimary ? FULL_SIZES : THUMB_SIZES}
+          alt={isPrimary ? label : ''}
+          loading={isPrimary ? 'eager' : 'lazy'}
+          decoding="async"
+          width={dimensions?.width}
+          height={dimensions?.height}
           onError={() => setFailed(true)}
         />
       )}

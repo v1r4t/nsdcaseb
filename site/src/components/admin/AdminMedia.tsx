@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   createAlbum,
@@ -15,6 +15,15 @@ import { GalleryPhotoError, prepareGalleryPhoto } from '../../lib/image-variants
 import type { GalleryPhotoUpload } from '../../lib/image-variants';
 import { errText } from './AdminOverview';
 import type { PanelProps } from './AdminOverview';
+import {
+  addUpload,
+  cancelUpload,
+  removeUpload,
+  retryUpload,
+  updateUpload,
+  uploadErrorMessage,
+} from './upload-state';
+import type { UploadRow } from './upload-state';
 
 // Field limits mirror worker/media.ts. Client-side checks are only a fast
 // path — the worker stays the authority and its `{ error }` code is shown
@@ -79,6 +88,29 @@ interface ItemFields {
   sort_order: number | undefined;
 }
 
+interface MediaUploadJob {
+  fields: ItemFields;
+  editingItemId: string | null;
+  source: File;
+  prepared: GalleryPhotoUpload | null;
+  controller: AbortController | null;
+}
+
+function mediaUploadStatusText(row: UploadRow): string {
+  switch (row.status) {
+    case 'queued':
+      return 'Queued';
+    case 'uploading':
+      return row.progress === null ? 'Uploading…' : `Uploading ${row.progress}%`;
+    case 'processing':
+      return 'Processing variants…';
+    case 'done':
+      return 'Done';
+    case 'failed':
+      return 'Failed';
+  }
+}
+
 /** Blank means "leave it out" (server default on create, unchanged on patch). */
 function parseSortOrder(raw: string): { ok: true; value: number | undefined } | { ok: false; error: string } {
   const trimmed = raw.trim();
@@ -129,6 +161,12 @@ export default function AdminMedia({ busy, setBusy, notify }: PanelProps) {
   // Bumping this remounts the file input so a finished upload starts blank.
   const [photoInputNonce, setPhotoInputNonce] = useState(0);
   const [error, setError] = useState('');
+  const [uploads, setUploads] = useState<UploadRow[]>([]);
+  const uploadJobs = useRef(new Map<string, MediaUploadJob>());
+  const uploadSeq = useRef(0);
+  const editingItemIdRef = useRef<string | null>(null);
+  const itemDraftRef = useRef({ album_id: '', title: '', caption: '', sort_order: '' });
+  const photoRef = useRef<File | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -148,6 +186,21 @@ export default function AdminMedia({ busy, setBusy, notify }: PanelProps) {
     };
   }, []);
 
+  useEffect(() => {
+    const jobs = uploadJobs.current;
+    return () => {
+      let active = false;
+      for (const job of jobs.values()) {
+        if (job.controller) {
+          job.controller.abort();
+          active = true;
+        }
+      }
+      jobs.clear();
+      if (active) setBusy(false);
+    };
+  }, [setBusy]);
+
   const currentAlbum = albums === null ? null : albums.find((a) => a.id === albumId) ?? albums[0] ?? null;
   // Legacy video rows still render in the list but the form only edits their
   // metadata — videos can no longer be created or have their URL changed.
@@ -155,6 +208,14 @@ export default function AdminMedia({ busy, setBusy, notify }: PanelProps) {
     ? albums.flatMap((a) => a.items).find((item) => item.id === editingItemId) ?? null
     : null;
   const isLegacyVideo = editingItem?.type === 'video';
+  editingItemIdRef.current = editingItemId;
+  itemDraftRef.current = {
+    album_id: itemForm.album_id || currentAlbum?.id || '',
+    title: itemForm.title,
+    caption: itemForm.caption,
+    sort_order: itemForm.sort_order,
+  };
+  photoRef.current = photo;
 
   // Keep the picker pointed at a real album after a delete or the first create.
   useEffect(() => {
@@ -167,6 +228,7 @@ export default function AdminMedia({ busy, setBusy, notify }: PanelProps) {
   useEffect(() => {
     if (!albums || !currentAlbum) return;
     if (albums.some((a) => a.id === itemForm.album_id)) return;
+    dismissFailedMediaUploads();
     setItemForm((prev) => ({ ...prev, album_id: currentAlbum.id }));
   }, [albums, currentAlbum, itemForm.album_id]);
 
@@ -208,7 +270,37 @@ export default function AdminMedia({ busy, setBusy, notify }: PanelProps) {
     setError('');
   }
 
+  /** Failed rows describe a form context; drop them when that context changes. */
+  function dismissFailedMediaUploads(): void {
+    setUploads((prev) => {
+      const kept: UploadRow[] = [];
+      for (const row of prev) {
+        if (row.status === 'failed') {
+          uploadJobs.current.delete(row.id);
+        } else {
+          kept.push(row);
+        }
+      }
+      return kept.length === prev.length ? prev : kept;
+    });
+  }
+
+  function liveFormMatchesJob(job: MediaUploadJob): boolean {
+    const draft = itemDraftRef.current;
+    const liveSort = parseSortOrder(draft.sort_order);
+    return (
+      (editingItemIdRef.current ?? null) === job.editingItemId &&
+      draft.album_id === job.fields.album_id &&
+      draft.title === job.fields.title &&
+      draft.caption === job.fields.caption &&
+      liveSort.ok &&
+      liveSort.value === job.fields.sort_order &&
+      photoRef.current === job.source
+    );
+  }
+
   function resetItemForm(forAlbum = currentAlbum?.id ?? ''): void {
+    dismissFailedMediaUploads();
     setEditingItemId(null);
     setItemForm(emptyItemForm(forAlbum));
     setPhoto(null);
@@ -217,6 +309,7 @@ export default function AdminMedia({ busy, setBusy, notify }: PanelProps) {
   }
 
   function startItemEdit(item: MediaItem): void {
+    dismissFailedMediaUploads();
     const owner = albums?.find((album) => album.items.some((it) => it.id === item.id));
     setEditingItemId(item.id);
     setItemForm({
@@ -232,9 +325,15 @@ export default function AdminMedia({ busy, setBusy, notify }: PanelProps) {
   }
 
   function chooseAlbum(id: string): void {
+    dismissFailedMediaUploads();
     setAlbumId(id);
     setError('');
     if (!editingItemId) setItemForm((prev) => ({ ...prev, album_id: id }));
+  }
+
+  function changeItemAlbum(id: string): void {
+    dismissFailedMediaUploads();
+    setItemForm((prev) => ({ ...prev, album_id: id }));
   }
 
   function buildAlbumPayload(): AlbumPayload | null {
@@ -328,6 +427,130 @@ export default function AdminMedia({ busy, setBusy, notify }: PanelProps) {
     };
   }
 
+  async function prepareMediaUpload(
+    id: string,
+    job: MediaUploadJob,
+    controller: AbortController,
+  ): Promise<GalleryPhotoUpload | null> {
+    setUploads((prev) => updateUpload(prev, id, { status: 'processing' }));
+    setPhotoNotice('Preparing photo…');
+    const onPrepareProgress = (message: string): void => {
+      // Throwing here also stops the compression loop between attempts.
+      if (controller.signal.aborted) throw new Error('upload_cancelled');
+      setPhotoNotice(message);
+    };
+    try {
+      const prepared = await prepareGalleryPhoto(job.source, onPrepareProgress);
+      if (controller.signal.aborted) {
+        setPhotoNotice(null);
+        return null;
+      }
+      const summary = prepared.compressed
+        ? `Compressed to ${formatBytes(prepared.photo.size)} (from ${formatBytes(job.source.size)})`
+        : `Photo ready (${formatBytes(job.source.size)})`;
+      setPhotoNotice(
+        prepared.variantError
+          ? `${summary} · uploading the original only — ${prepared.variantError}`
+          : `${summary} · 640w and 1600w WebP variants generated.`,
+      );
+      return prepared;
+    } catch (err) {
+      setPhotoNotice(null);
+      if (controller.signal.aborted) return null;
+      throw err;
+    }
+  }
+
+  async function runMediaUpload(
+    id: string,
+    job: MediaUploadJob,
+    controller: AbortController,
+  ): Promise<void> {
+    setBusy(true);
+    setError('');
+    try {
+      let prepared = job.prepared;
+      if (!prepared) {
+        prepared = await prepareMediaUpload(id, job, controller);
+        if (!prepared) return;
+        job.prepared = prepared;
+      }
+      if (controller.signal.aborted) return;
+
+      setUploads((prev) => updateUpload(prev, id, { status: 'uploading', progress: null }));
+      const files = { photo: prepared.photo, thumb: prepared.thumb, full: prepared.full };
+      const options = {
+        signal: controller.signal,
+        onProgress: (percent: number | null) => {
+          if (controller.signal.aborted) return;
+          setUploads((prev) => updateUpload(prev, id, { status: 'uploading', progress: percent }));
+        },
+        onUploaded: () => {
+          if (controller.signal.aborted) return;
+          setUploads((prev) => updateUpload(prev, id, { status: 'processing' }));
+        },
+      };
+      try {
+        if (job.editingItemId) {
+          await updateItemPhoto(job.editingItemId, job.fields, files, options);
+        } else {
+          await createItemPhoto(job.fields, files, options);
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        const message = err instanceof GalleryPhotoError ? err.message : uploadErrorMessage(err);
+        setUploads((prev) => updateUpload(prev, id, { status: 'failed', error: message }));
+        return;
+      }
+      if (controller.signal.aborted) return;
+
+      setUploads((prev) => updateUpload(prev, id, { status: 'done' }));
+      uploadJobs.current.delete(id);
+      try {
+        await refresh();
+        notify(job.editingItemId ? 'Saved item.' : 'Added photo.');
+        if (liveFormMatchesJob(job)) resetItemForm(job.fields.album_id);
+      } catch (err) {
+        setError(errText(err));
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const message = err instanceof GalleryPhotoError ? err.message : uploadErrorMessage(err);
+      setUploads((prev) => updateUpload(prev, id, { status: 'failed', error: message }));
+    } finally {
+      job.controller = null;
+      setBusy(false);
+    }
+  }
+
+  function retryMediaUpload(id: string): void {
+    if (busy) return;
+    const job = uploadJobs.current.get(id);
+    if (!job) {
+      setUploads((prev) => removeUpload(prev, id));
+      return;
+    }
+    setUploads((prev) => retryUpload(prev, id));
+    const controller = new AbortController();
+    job.controller = controller;
+    void runMediaUpload(id, job, controller);
+  }
+
+  function cancelMediaUpload(id: string): void {
+    const job = uploadJobs.current.get(id);
+    if (job) {
+      job.controller?.abort();
+      setPhotoNotice(null);
+    }
+    uploadJobs.current.delete(id);
+    setUploads((prev) => cancelUpload(prev, id));
+  }
+
+  function dismissMediaUpload(id: string): void {
+    uploadJobs.current.delete(id);
+    setUploads((prev) => removeUpload(prev, id));
+  }
+
   async function submitItem(e: FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
     if (busy) return;
@@ -347,65 +570,30 @@ export default function AdminMedia({ busy, setBusy, notify }: PanelProps) {
     }
 
     const source = photo;
-    if (!editingItemId && !source) {
-      setError('Choose a photo to upload.');
+    if (!source) {
+      if (!editingItemId) {
+        setError('Choose a photo to upload.');
+        return;
+      }
+      // No new file: metadata-only JSON patch keeps the existing photo.
+      const saved = await run(() => updateItem(editingItemId, fields), 'Saved item.');
+      if (saved) resetItemForm(fields.album_id);
       return;
     }
 
-    setBusy(true);
-    setError('');
-    let prepared: GalleryPhotoUpload | null = null;
-    if (source) {
-      setPhotoNotice('Preparing photo…');
-      try {
-        prepared = await prepareGalleryPhoto(source, setPhotoNotice);
-        const summary = prepared.compressed
-          ? `Compressed to ${formatBytes(prepared.photo.size)} (from ${formatBytes(source.size)})`
-          : `Photo ready (${formatBytes(source.size)})`;
-        setPhotoNotice(
-          prepared.variantError
-            ? `${summary} · uploading the original only — ${prepared.variantError}`
-            : `${summary} · 640w and 1600w WebP variants generated.`,
-        );
-      } catch (err) {
-        setPhotoNotice(null);
-        setError(
-          err instanceof GalleryPhotoError
-            ? err.message
-            : 'Could not prepare that photo. Try a different image.',
-        );
-        setBusy(false);
-        return;
-      }
-    }
-
-    try {
-      if (editingItemId) {
-        // No new file: metadata-only JSON patch keeps the existing photo.
-        if (prepared) {
-          await updateItemPhoto(editingItemId, fields, {
-            photo: prepared.photo,
-            thumb: prepared.thumb,
-            full: prepared.full,
-          });
-        } else {
-          await updateItem(editingItemId, fields);
-        }
-      } else if (prepared) {
-        await createItemPhoto(fields, {
-          photo: prepared.photo,
-          thumb: prepared.thumb,
-          full: prepared.full,
-        });
-      }
-      await refresh();
-      notify(editingItemId ? 'Saved item.' : 'Added photo.');
-      resetItemForm(fields.album_id);
-    } catch (err) {
-      setError(errText(err));
-    } finally {
-      setBusy(false);
-    }
+    const id = `media-${++uploadSeq.current}`;
+    const job: MediaUploadJob = {
+      fields,
+      editingItemId: editingItemId || null,
+      source,
+      prepared: null,
+      controller: null,
+    };
+    const controller = new AbortController();
+    job.controller = controller;
+    uploadJobs.current.set(id, job);
+    setUploads((prev) => addUpload(prev, { id, name: source.name, size: source.size }));
+    await runMediaUpload(id, job, controller);
   }
 
   function removeItem(item: MediaItem): void {
@@ -639,7 +827,7 @@ export default function AdminMedia({ busy, setBusy, notify }: PanelProps) {
                       <select
                         aria-label="Item album"
                         value={itemForm.album_id || currentAlbum?.id || ''}
-                        onChange={(e) => setItemForm({ ...itemForm, album_id: e.target.value })}
+                        onChange={(e) => changeItemAlbum(e.target.value)}
                         className="field"
                         required
                       >
@@ -673,6 +861,7 @@ export default function AdminMedia({ busy, setBusy, notify }: PanelProps) {
                           type="file"
                           accept="image/*"
                           onChange={(e) => {
+                            dismissFailedMediaUploads();
                             setPhoto(e.target.files?.[0] ?? null);
                             setPhotoNotice(null);
                             setError('');
@@ -721,6 +910,71 @@ export default function AdminMedia({ busy, setBusy, notify }: PanelProps) {
                       inputMode="numeric"
                       className="field"
                     />
+                    {uploads.length > 0 && (
+                      <ul className="space-y-2" aria-label="Photo upload status">
+                        {uploads.map((row) => (
+                          <li key={row.id} className="border hairline p-2 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="min-w-0 truncate font-mono text-ink" title={row.name}>
+                                {row.name} · {formatBytes(row.size)}
+                              </span>
+                              <span
+                                role={row.status === 'failed' ? undefined : 'status'}
+                                aria-live="polite"
+                                className="mono text-quiet"
+                              >
+                                {mediaUploadStatusText(row)}
+                              </span>
+                            </div>
+                            {row.status === 'uploading' && (
+                              <progress
+                                className="mt-2 h-2 w-full"
+                                max={100}
+                                value={row.progress ?? undefined}
+                                aria-label={`Upload progress for ${row.name}`}
+                              />
+                            )}
+                            {row.error && (
+                              <p role="alert" className="error-text mt-1 break-words">
+                                {row.error}
+                              </p>
+                            )}
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              {(row.status === 'queued' ||
+                                row.status === 'uploading' ||
+                                row.status === 'processing') && (
+                                <button
+                                  type="button"
+                                  className="btn-ghost px-2 py-1 text-xs"
+                                  onClick={() => cancelMediaUpload(row.id)}
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                              {row.status === 'failed' && (
+                                <button
+                                  type="button"
+                                  className="btn-ghost px-2 py-1 text-xs"
+                                  disabled={busy}
+                                  onClick={() => retryMediaUpload(row.id)}
+                                >
+                                  Retry
+                                </button>
+                              )}
+                              {(row.status === 'done' || row.status === 'failed') && (
+                                <button
+                                  type="button"
+                                  className="btn-ghost px-2 py-1 text-xs"
+                                  onClick={() => dismissMediaUpload(row.id)}
+                                >
+                                  Remove
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     <div className="flex flex-wrap gap-2">
                       <button type="submit" className="btn-primary" disabled={busy}>
                         {editingItemId ? 'Save item' : 'Add item'}

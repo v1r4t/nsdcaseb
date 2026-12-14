@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apps } from './apps'
 import MessageBox from './MessageBox'
@@ -50,6 +50,19 @@ export default function WindowLayer() {
   const { focusAndSync, closeAndSync, minimizeAndSync } = useWindowActions()
   const navigate = useNavigate()
   const modalOpen = messages.length > 0
+
+  // Alt+F4 closes the active window through the same guarded closeAndSync path
+  // as the title-bar button. Open confirm/alert dialogs keep the keyboard.
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (!event.altKey || event.key !== 'F4' || event.repeat) return
+      event.preventDefault()
+      if (messages.length > 0 || document.querySelector('[aria-modal="true"]')) return
+      if (activeId) closeAndSync(activeId)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [activeId, closeAndSync, messages.length])
 
   // The preview is owned by the window that started the drag: an unrelated
   // window unmounting must not clear someone else's active preview.

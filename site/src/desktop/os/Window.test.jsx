@@ -1,7 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import Window from './Window'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 const windowRecord = {
   id: 'w1',
@@ -431,5 +435,226 @@ describe('Window', () => {
     fireEvent.pointerMove(titlebar, { pointerId: 16, clientX: 920, clientY: 60 })
     expect(onRestoreRect).toHaveBeenCalledWith('w1')
     expect(onMove).toHaveBeenLastCalledWith('w1', 710, 50)
+  })
+
+  it('closes a compact window after a downward title-bar swipe past 80px', async () => {
+    const onClose = vi.fn()
+    renderWindow({ compact: true, onClose })
+    const titlebar = screen.getByText('Demo - Notepad').closest('.window__titlebar')
+
+    fireEvent.pointerDown(titlebar, {
+      pointerType: 'touch',
+      pointerId: 21,
+      button: 0,
+      clientX: 100,
+      clientY: 40,
+    })
+    fireEvent.pointerMove(titlebar, {
+      pointerType: 'touch',
+      pointerId: 21,
+      clientX: 104,
+      clientY: 120,
+    })
+    fireEvent.pointerUp(titlebar, { pointerType: 'touch', pointerId: 21 })
+
+    // The dismissal animation runs before onClose fires.
+    expect(onClose).not.toHaveBeenCalled()
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith('w1'))
+  })
+
+  it('does not close a compact window on a short swipe or a button press', async () => {
+    const onClose = vi.fn()
+    renderWindow({ compact: true, onClose })
+    const titlebar = screen.getByText('Demo - Notepad').closest('.window__titlebar')
+
+    fireEvent.pointerDown(titlebar, {
+      pointerType: 'touch',
+      pointerId: 22,
+      button: 0,
+      clientX: 100,
+      clientY: 40,
+    })
+    fireEvent.pointerMove(titlebar, {
+      pointerType: 'touch',
+      pointerId: 22,
+      clientX: 100,
+      clientY: 110,
+    })
+    fireEvent.pointerUp(titlebar, { pointerType: 'touch', pointerId: 22 })
+
+    const minimize = screen.getByRole('button', { name: /minimize/i })
+    fireEvent.pointerDown(minimize, {
+      pointerType: 'touch',
+      pointerId: 23,
+      button: 0,
+      clientX: 300,
+      clientY: 50,
+    })
+    fireEvent.pointerMove(titlebar, {
+      pointerType: 'touch',
+      pointerId: 23,
+      clientX: 300,
+      clientY: 200,
+    })
+    fireEvent.pointerUp(titlebar, { pointerType: 'touch', pointerId: 23 })
+
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('closes immediately after a swipe when reduced motion is requested', () => {
+    const nativeMatchMedia = window.matchMedia
+    window.matchMedia = (query) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })
+    try {
+      const onClose = vi.fn()
+      renderWindow({ compact: true, onClose })
+      const titlebar = screen.getByText('Demo - Notepad').closest('.window__titlebar')
+
+      fireEvent.pointerDown(titlebar, {
+        pointerType: 'touch',
+        pointerId: 24,
+        button: 0,
+        clientX: 100,
+        clientY: 40,
+      })
+      fireEvent.pointerMove(titlebar, {
+        pointerType: 'touch',
+        pointerId: 24,
+        clientX: 100,
+        clientY: 140,
+      })
+      fireEvent.pointerUp(titlebar, { pointerType: 'touch', pointerId: 24 })
+
+      expect(onClose).toHaveBeenCalledWith('w1')
+    } finally {
+      if (nativeMatchMedia) window.matchMedia = nativeMatchMedia
+      else delete window.matchMedia
+    }
+  })
+
+  it('moves and resizes with arrow keys from the title bar', () => {
+    const onMove = vi.fn()
+    const onResize = vi.fn()
+    renderWindow({ onMove, onResize })
+    const titlebar = screen.getByText('Demo - Notepad').closest('.window__titlebar')
+
+    titlebar.focus()
+    fireEvent.keyDown(titlebar, { key: 'ArrowRight' })
+    expect(onMove).toHaveBeenCalledWith('w1', 56, 40)
+
+    fireEvent.keyDown(titlebar, { key: 'ArrowDown', shiftKey: true })
+    expect(onResize).toHaveBeenCalledWith('w1', {
+      x: 40,
+      y: 40,
+      width: 420,
+      height: 316,
+    })
+  })
+
+  it('clamps keyboard resize to the viewport and commits the rect', () => {
+    vi.stubGlobal('innerWidth', 1024)
+    vi.stubGlobal('innerHeight', 768)
+    const onResize = vi.fn()
+    const onCommitRect = vi.fn()
+
+    render(
+      <Window
+        win={{ ...windowRecord, x: 40, y: 40, width: 980, height: 700 }}
+        app={app}
+        active
+        onResize={onResize}
+        onCommitRect={onCommitRect}
+      >
+        hello window
+      </Window>,
+    )
+    const titlebar = screen.getByText('Demo - Notepad').closest('.window__titlebar')
+    titlebar.focus()
+
+    fireEvent.keyDown(titlebar, { key: 'ArrowRight', shiftKey: true })
+    expect(onResize).toHaveBeenLastCalledWith('w1', {
+      x: 40,
+      y: 40,
+      width: 984,
+      height: 700,
+    })
+    expect(onCommitRect).toHaveBeenLastCalledWith(
+      'w1',
+      { x: 40, y: 40, width: 984, height: 700 },
+      { fill: true },
+    )
+
+    fireEvent.keyDown(titlebar, { key: 'ArrowDown', shiftKey: true })
+    expect(onResize).toHaveBeenLastCalledWith('w1', {
+      x: 40,
+      y: 40,
+      width: 980,
+      height: 698,
+    })
+    expect(onCommitRect).toHaveBeenLastCalledWith(
+      'w1',
+      { x: 40, y: 40, width: 980, height: 698 },
+      { fill: true },
+    )
+  })
+
+  it('uses pointerup coordinates when no final pointermove arrives', async () => {
+    const onClose = vi.fn()
+    renderWindow({ compact: true, onClose })
+    const titlebar = screen.getByText('Demo - Notepad').closest('.window__titlebar')
+
+    fireEvent.pointerDown(titlebar, {
+      pointerType: 'touch',
+      pointerId: 25,
+      button: 0,
+      clientX: 100,
+      clientY: 40,
+    })
+    fireEvent.pointerUp(titlebar, {
+      pointerType: 'touch',
+      pointerId: 25,
+      clientX: 100,
+      clientY: 140,
+    })
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith('w1'))
+  })
+
+  it('treats a real pointerup x=0 as an edge position, not missing input', async () => {
+    const onClose = vi.fn()
+    renderWindow({ compact: true, onClose })
+    const titlebar = screen.getByText('Demo - Notepad').closest('.window__titlebar')
+
+    fireEvent.pointerDown(titlebar, {
+      pointerType: 'touch',
+      pointerId: 26,
+      button: 0,
+      clientX: 100,
+      clientY: 40,
+    })
+    fireEvent.pointerMove(titlebar, {
+      pointerType: 'touch',
+      pointerId: 26,
+      clientX: 100,
+      clientY: 50,
+    })
+    // Real delta is (-100, 100): horizontal wins the diagonal tie.
+    fireEvent.pointerUp(titlebar, {
+      pointerType: 'touch',
+      pointerId: 26,
+      clientX: 0,
+      clientY: 140,
+    })
+
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(onClose).not.toHaveBeenCalled()
   })
 })

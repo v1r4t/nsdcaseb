@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom';
 import {
   ApiError,
   cancelRegistration,
-  downloadEventIcs,
   eventCalendarReady,
   formatEventDate,
   formatEventDateTime,
@@ -14,6 +13,8 @@ import {
   registerForEvent,
 } from '../../lib/events';
 import type { EventDetail, RegistrationStatus } from '../../lib/events';
+import { buildIcs, googleCalendarUrl } from '../../lib/ics';
+import type { IcsEvent } from '../../lib/ics';
 import { useAuth } from '../../lib/auth';
 import { posterSources } from '../../lib/image-variants';
 import { listProjects } from '../../lib/projects';
@@ -54,6 +55,28 @@ function statusCopy(status: RegistrationStatus | null): string {
   if (status === 'waitlisted') return 'You are on the waitlist.';
   if (status === 'cancelled') return 'Your registration was cancelled.';
   return '';
+}
+
+function calendarInput(event: EventDetail): IcsEvent {
+  return {
+    id: event.id,
+    title: event.title,
+    description: event.description,
+    starts_at: event.starts_at,
+    ends_at: event.ends_at,
+    venue: event.venue,
+    url: eventShareUrl(event.id, window.location.origin),
+  };
+}
+
+function icsFilename(title: string, startsAt: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  const day = /^\d{4}-\d{2}-\d{2}/.test(startsAt) ? startsAt.slice(0, 10) : 'event';
+  return `${slug || 'event'}-${day}.ics`;
 }
 
 export default function EventDetailApp({ params }: { params?: { id?: string } | null }) {
@@ -225,8 +248,31 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
     });
   };
 
-  const addToCalendar = () => {
-    if (event && !downloadEventIcs(event)) {
+  const downloadCalendar = () => {
+    if (!event) return;
+    try {
+      const content = buildIcs(calendarInput(event));
+      if (typeof URL.createObjectURL !== 'function') {
+        setFormError('Calendar downloads are not supported in this browser.');
+        return;
+      }
+      const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      try {
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = icsFilename(event.title, event.starts_at);
+        document.body.appendChild(link);
+        try {
+          link.click();
+        } finally {
+          link.remove();
+        }
+      } finally {
+        // Defer so Firefox/Safari can start the download before the URL dies.
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+      }
+    } catch {
       setFormError('This event does not have complete dates for a calendar file.');
     }
   };
@@ -354,9 +400,6 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
                 {status === 'registered' && event.capacity !== null && (
                   <p className="event__hint">Your seat is held. Cancel below to release it.</p>
                 )}
-                {eventCalendarReady(event) && (
-                  <Button onClick={addToCalendar}>Add to calendar (.ics)</Button>
-                )}
                 <Button onClick={() => void share()}>Share event</Button>
                 {user ? (
                   <Button onClick={confirmCancel} disabled={busy}>
@@ -438,6 +481,21 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
                 <p className="event__panel-title">{ended ? 'This event has ended.' : 'Registration is closed.'}</p>
                 <p className="event__hint">The event sheet stays available for reference.</p>
               </div>
+            )}
+
+            {eventCalendarReady(event) && (
+              <section className="event__panel" aria-label="Add to calendar">
+                <p className="event__panel-title">Add to calendar</p>
+                <Button onClick={downloadCalendar}>Download .ics</Button>
+                <a
+                  className="btn98"
+                  href={googleCalendarUrl(calendarInput(event))}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Google Calendar
+                </a>
+              </section>
             )}
           </aside>
         </div>

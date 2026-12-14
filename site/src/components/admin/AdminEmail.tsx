@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   describeEmailTest,
   getAuditLog,
@@ -21,6 +21,15 @@ import { EmailImageError, compressEmailImage } from '../../lib/email-image';
 import RichTextEditor from './RichTextEditor';
 import { errText, fmtDateTime } from './AdminOverview';
 import type { PanelProps } from './AdminOverview';
+import {
+  addUpload,
+  cancelUpload,
+  removeUpload,
+  retryUpload,
+  updateUpload,
+  uploadErrorMessage,
+} from './upload-state';
+import type { UploadRow } from './upload-state';
 
 const KIND_LABELS: Record<OutboxKind, string> = {
   verification: 'Verification',
@@ -63,6 +72,41 @@ function kindLabel(kind: OutboxKind | undefined): string {
   return kind ? KIND_LABELS[kind] ?? kind : 'Other';
 }
 
+interface BroadcastSnapshot {
+  aud: 'all' | 'event';
+  audEvent: string;
+  subject: string;
+  bodyHtml: string;
+  bodyText: string;
+  imageAlt: string;
+}
+
+interface EmailUploadJob {
+  file: File;
+  /** Composer payload captured when this upload attempt started. */
+  snapshot: BroadcastSnapshot;
+  controller: AbortController | null;
+}
+
+function isBroadcastSnapshotValid(snapshot: BroadcastSnapshot): boolean {
+  return snapshot.subject.trim().length > 0 && snapshot.bodyText.trim().length > 0;
+}
+
+function emailUploadStatusText(row: UploadRow): string {
+  switch (row.status) {
+    case 'queued':
+      return 'Queued';
+    case 'uploading':
+      return row.progress === null ? 'Uploading…' : `Uploading ${row.progress}%`;
+    case 'processing':
+      return 'Processing image…';
+    case 'done':
+      return 'Done';
+    case 'failed':
+      return 'Failed';
+  }
+}
+
 export default function AdminEmail({ busy, setBusy, notify }: PanelProps) {
   const [events, setEvents] = useState<AdminEventSummary[]>([]);
   const [outboxStatus, setOutboxStatus] = useState<OutboxStatus>('pending');
@@ -80,6 +124,19 @@ export default function AdminEmail({ busy, setBusy, notify }: PanelProps) {
   const [uploading, setUploading] = useState(false);
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
   const [testResult, setTestResult] = useState<EmailTestResult | null>(null);
+  const [uploads, setUploads] = useState<UploadRow[]>([]);
+  const uploadJobs = useRef(new Map<string, EmailUploadJob>());
+  const uploadSeq = useRef(0);
+  const composerRef = useRef({
+    aud: 'all' as 'all' | 'event',
+    audEvent: '',
+    subject: '',
+    bodyHtml: '',
+    bodyText: '',
+    imageAlt: '',
+    imageFile: null as File | null,
+  });
+  composerRef.current = { aud, audEvent, subject, bodyHtml, bodyText, imageAlt, imageFile };
 
   const refreshOutbox = useCallback(
     async (status: OutboxStatus, kind: 'all' | OutboxKind): Promise<void> => {
@@ -116,46 +173,158 @@ export default function AdminEmail({ busy, setBusy, notify }: PanelProps) {
     return () => URL.revokeObjectURL(url);
   }, [imageFile]);
 
-  async function broadcast(): Promise<void> {
+  useEffect(() => {
+    const jobs = uploadJobs.current;
+    return () => {
+      let active = false;
+      for (const job of jobs.values()) {
+        if (job.controller) {
+          job.controller.abort();
+          active = true;
+        }
+      }
+      jobs.clear();
+      if (active) setBusy(false);
+    };
+  }, [setBusy]);
+
+  /** Failed rows belong to a specific image/draft; clear them when either changes. */
+  function dismissFailedEmailUploads(): void {
+    setUploads((prev) => {
+      const kept: UploadRow[] = [];
+      for (const row of prev) {
+        if (row.status === 'failed') {
+          uploadJobs.current.delete(row.id);
+        } else {
+          kept.push(row);
+        }
+      }
+      return kept.length === prev.length ? prev : kept;
+    });
+  }
+
+  async function broadcast(retry?: { id: string; job: EmailUploadJob }): Promise<void> {
+    const snapshot: BroadcastSnapshot = retry
+      ? retry.job.snapshot
+      : { aud, audEvent, subject, bodyHtml, bodyText, imageAlt };
+    if (retry && !isBroadcastSnapshotValid(snapshot)) {
+      uploadJobs.current.delete(retry.id);
+      setUploads((prev) => removeUpload(prev, retry.id));
+      return;
+    }
+    const sourceFile = retry ? retry.job.file : imageFile;
     setBusy(true);
     try {
       // The image is optional: compress + upload first, then queue. Any
       // failure here aborts before a single mail is enqueued.
       let imageUrl: string | null = null;
-      if (imageFile) {
+      if (sourceFile) {
+        const id = retry ? retry.id : `email-${++uploadSeq.current}`;
+        const job: EmailUploadJob = retry
+          ? retry.job
+          : { file: sourceFile, snapshot, controller: null };
+        if (!retry) {
+          uploadJobs.current.set(id, job);
+          setUploads((prev) =>
+            addUpload(prev, { id, name: sourceFile.name, size: sourceFile.size }),
+          );
+        }
+        const controller = new AbortController();
+        job.controller = controller;
+        uploadJobs.current.set(id, job);
         setUploading(true);
         try {
-          const compressed = await compressEmailImage(imageFile);
+          setUploads((prev) => updateUpload(prev, id, { status: 'processing' }));
+          const compressed = await compressEmailImage(sourceFile);
+          if (controller.signal.aborted) return;
+          setUploads((prev) => updateUpload(prev, id, { status: 'uploading', progress: null }));
           const uploaded = await uploadBroadcastImage(
             new File([compressed], 'broadcast.jpg', { type: 'image/jpeg' }),
+            {
+              signal: controller.signal,
+              onProgress: (percent) => {
+                if (controller.signal.aborted) return;
+                setUploads((prev) => updateUpload(prev, id, { status: 'uploading', progress: percent }));
+              },
+              onUploaded: () => {
+                if (controller.signal.aborted) return;
+                setUploads((prev) => updateUpload(prev, id, { status: 'processing' }));
+              },
+            },
           );
+          if (controller.signal.aborted) return;
           imageUrl = uploaded.url;
+          setUploads((prev) => updateUpload(prev, id, { status: 'done' }));
+          uploadJobs.current.delete(id);
+        } catch (err) {
+          if (controller.signal.aborted) return;
+          const message = uploadErrorMessage(err);
+          setUploads((prev) => updateUpload(prev, id, { status: 'failed', error: message }));
+          notify(message);
+          return;
         } finally {
+          job.controller = null;
           setUploading(false);
         }
       }
       const r = await sendBroadcast({
-        audience: aud,
-        event_id: audEvent || undefined,
-        subject,
-        body_html: bodyHtml,
-        body_text: bodyText,
+        audience: snapshot.aud,
+        event_id: snapshot.audEvent || undefined,
+        subject: snapshot.subject,
+        body_html: snapshot.bodyHtml,
+        body_text: snapshot.bodyText,
         image_url: imageUrl,
-        image_alt: imageUrl ? imageAlt.trim() || null : null,
+        image_alt: imageUrl ? snapshot.imageAlt.trim() || null : null,
       });
       notify(`Queued ${r.queued} email(s). The scheduled sweep delivers them within 15 minutes.`);
-      setSubject('');
-      setBodyHtml('');
-      setBodyText('');
-      setEditorReset((n) => n + 1);
-      setImageFile(null);
-      setImageAlt('');
+      dismissFailedEmailUploads();
+      const live = composerRef.current;
+      const draftMatchesSnapshot =
+        live.aud === snapshot.aud &&
+        live.audEvent === snapshot.audEvent &&
+        live.subject === snapshot.subject &&
+        live.bodyHtml === snapshot.bodyHtml &&
+        live.bodyText === snapshot.bodyText &&
+        live.imageAlt === snapshot.imageAlt &&
+        live.imageFile === sourceFile;
+      if (draftMatchesSnapshot) {
+        setSubject('');
+        setBodyHtml('');
+        setBodyText('');
+        setEditorReset((n) => n + 1);
+        setImageFile(null);
+        setImageAlt('');
+      }
       await refreshOutbox(outboxStatus, outboxKind);
     } catch (err) {
       notify(err instanceof EmailImageError ? err.message : errText(err));
     } finally {
       setBusy(false);
     }
+  }
+
+  function retryEmailUpload(id: string): void {
+    if (busy) return;
+    const job = uploadJobs.current.get(id);
+    if (!job || !isBroadcastSnapshotValid(job.snapshot)) {
+      uploadJobs.current.delete(id);
+      setUploads((prev) => removeUpload(prev, id));
+      return;
+    }
+    setUploads((prev) => retryUpload(prev, id));
+    void broadcast({ id, job });
+  }
+
+  function cancelEmailUpload(id: string): void {
+    const job = uploadJobs.current.get(id);
+    job?.controller?.abort();
+    uploadJobs.current.delete(id);
+    setUploads((prev) => cancelUpload(prev, id));
+  }
+
+  function dismissEmailUpload(id: string): void {
+    uploadJobs.current.delete(id);
+    setUploads((prev) => removeUpload(prev, id));
   }
 
   async function testDelivery(): Promise<void> {
@@ -259,7 +428,10 @@ export default function AdminEmail({ busy, setBusy, notify }: PanelProps) {
               type="file"
               accept="image/jpeg,image/png,image/webp"
               aria-label="Broadcast image"
-              onChange={(e) => setImageFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                dismissFailedEmailUploads();
+                setImageFile(e.target.files?.[0] ?? null);
+              }}
               className="field mt-2 text-sm file:mr-3 file:rounded-sm file:border-0 file:bg-seal file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-paper"
             />
             <p className="hint">
@@ -287,6 +459,7 @@ export default function AdminEmail({ busy, setBusy, notify }: PanelProps) {
                   className="btn-ghost px-3 py-1.5 text-xs"
                   disabled={busy || uploading}
                   onClick={() => {
+                    dismissFailedEmailUploads();
                     setImageFile(null);
                     setImageAlt('');
                   }}
@@ -294,6 +467,71 @@ export default function AdminEmail({ busy, setBusy, notify }: PanelProps) {
                   Remove image
                 </button>
               </div>
+            )}
+            {uploads.length > 0 && (
+              <ul className="mt-3 space-y-2" aria-label="Broadcast image upload status">
+                {uploads.map((row) => (
+                  <li key={row.id} className="border hairline p-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="min-w-0 truncate font-mono text-ink" title={row.name}>
+                        {row.name}
+                      </span>
+                      <span
+                        role={row.status === 'failed' ? undefined : 'status'}
+                        aria-live="polite"
+                        className="mono text-quiet"
+                      >
+                        {emailUploadStatusText(row)}
+                      </span>
+                    </div>
+                    {row.status === 'uploading' && (
+                      <progress
+                        className="mt-2 h-2 w-full"
+                        max={100}
+                        value={row.progress ?? undefined}
+                        aria-label={`Upload progress for ${row.name}`}
+                      />
+                    )}
+                    {row.error && (
+                      <p role="alert" className="error-text mt-1 break-words">
+                        {row.error}
+                      </p>
+                    )}
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {(row.status === 'queued' ||
+                        row.status === 'uploading' ||
+                        row.status === 'processing') && (
+                        <button
+                          type="button"
+                          className="btn-ghost px-2 py-1 text-xs"
+                          onClick={() => cancelEmailUpload(row.id)}
+                        >
+                          Cancel
+                        </button>
+                      )}
+                      {row.status === 'failed' && (
+                        <button
+                          type="button"
+                          className="btn-ghost px-2 py-1 text-xs"
+                          disabled={busy}
+                          onClick={() => retryEmailUpload(row.id)}
+                        >
+                          Retry
+                        </button>
+                      )}
+                      {(row.status === 'done' || row.status === 'failed') && (
+                        <button
+                          type="button"
+                          className="btn-ghost px-2 py-1 text-xs"
+                          onClick={() => dismissEmailUpload(row.id)}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
 

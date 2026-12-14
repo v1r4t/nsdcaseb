@@ -1,23 +1,109 @@
-import AboutApp from '../apps/AboutApp'
-import AchievementsApp from '../apps/AchievementsApp'
-import AdminApp from '../apps/AdminApp'
-import ArchiveApp from '../apps/ArchiveApp'
-import EventDetailApp from '../apps/EventDetailApp'
-import EventsApp from '../apps/EventsApp'
+import { Component, Suspense, lazy, useMemo, useState } from 'react'
 import LoginApp from '../apps/LoginApp'
 import MailApp from '../apps/MailApp'
-import MyComputerApp from '../apps/MyComputerApp'
 import NotFoundApp from '../apps/NotFoundApp'
-import PhotoViewerApp from '../apps/PhotoViewerApp'
-import ProjectDetailApp from '../apps/ProjectDetailApp'
-import ProjectsApp from '../apps/ProjectsApp'
-import RecruitApp from '../apps/RecruitApp'
-import ResetPasswordApp from '../apps/ResetPasswordApp'
-import SignupApp from '../apps/SignupApp'
-import TeamApp from '../apps/TeamApp'
-import VerifyEmailApp from '../apps/VerifyEmailApp'
-import VerifyPendingApp from '../apps/VerifyPendingApp'
 import WelcomeApp from '../apps/WelcomeApp'
+
+const appLoadingStyle = {
+  flex: '1 1 auto',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  padding: '16px',
+  background: 'var(--w98-face, #c0c0c0)',
+  color: '#000000',
+  fontFamily:
+    "var(--w98-font, Tahoma, 'MS Sans Serif', 'Microsoft Sans Serif', 'Segoe UI', sans-serif)",
+  fontSize: '12px',
+  lineHeight: 1.25,
+  boxShadow: 'inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080',
+  textAlign: 'center',
+}
+
+const appErrorStyle = {
+  ...appLoadingStyle,
+  flexDirection: 'column',
+  gap: '8px',
+}
+
+class LazyErrorBoundary extends Component {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  handleRetry = () => {
+    this.setState({ failed: false })
+    this.props.onRetry?.()
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <div
+          className="app-loading app-loading--error"
+          role="alert"
+          style={appErrorStyle}
+        >
+          <p style={{ margin: 0 }}>This program could not start.</p>
+          <button type="button" className="btn98" onClick={this.handleRetry}>
+            Retry
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
+/** Per-window Suspense boundary for lazily loaded app chunks. */
+function LazyWindow({ loader, ...props }) {
+  const [attempt, setAttempt] = useState(0)
+  const App = useMemo(() => lazy(loader), [loader, attempt])
+  return (
+    <LazyErrorBoundary onRetry={() => setAttempt((current) => current + 1)}>
+      <Suspense
+        fallback={
+          <div
+            className="app-loading"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            style={appLoadingStyle}
+          >
+            Starting …
+          </div>
+        }
+      >
+        <App {...props} />
+      </Suspense>
+    </LazyErrorBoundary>
+  )
+}
+
+const lazyApp = (loader) => {
+  return function LazyAppWindow(props) {
+    return <LazyWindow loader={loader} {...props} />
+  }
+}
+
+const AboutApp = lazyApp(() => import('../apps/AboutApp'))
+const AchievementsApp = lazyApp(() => import('../apps/AchievementsApp'))
+const AdminApp = lazyApp(() => import('../apps/AdminApp'))
+const ArchiveApp = lazyApp(() => import('../apps/ArchiveApp'))
+const EventDetailApp = lazyApp(() => import('../apps/EventDetailApp'))
+const EventsApp = lazyApp(() => import('../apps/EventsApp'))
+const MyComputerApp = lazyApp(() => import('../apps/MyComputerApp'))
+const PhotoViewerApp = lazyApp(() => import('../apps/PhotoViewerApp'))
+const ProjectDetailApp = lazyApp(() => import('../apps/ProjectDetailApp'))
+const ProjectsApp = lazyApp(() => import('../apps/ProjectsApp'))
+const RecruitApp = lazyApp(() => import('../apps/RecruitApp'))
+const ResetPasswordApp = lazyApp(() => import('../apps/ResetPasswordApp'))
+const SignupApp = lazyApp(() => import('../apps/SignupApp'))
+const TeamApp = lazyApp(() => import('../apps/TeamApp'))
+const VerifyEmailApp = lazyApp(() => import('../apps/VerifyEmailApp'))
+const VerifyPendingApp = lazyApp(() => import('../apps/VerifyPendingApp'))
 
 const navigate = (label, route) => ({ label, action: `navigate:${route}` })
 

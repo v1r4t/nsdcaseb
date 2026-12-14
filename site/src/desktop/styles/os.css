@@ -1,4 +1,9 @@
 .os-root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --taskbar-total: calc(var(--w98-taskbar) + var(--safe-bottom));
   position: fixed;
   inset: 0;
   overflow: hidden;
@@ -174,9 +179,9 @@
 
 .desktop__icons {
   position: absolute;
-  top: 10px;
-  left: 10px;
-  bottom: 40px;
+  top: calc(10px + var(--safe-top));
+  left: calc(10px + var(--safe-left));
+  bottom: calc(var(--taskbar-total) + 10px);
   display: flex;
   flex-direction: column;
   flex-wrap: wrap;
@@ -247,20 +252,22 @@
 }
 
 .window--maximized {
-  inset: 0 0 var(--w98-taskbar) 0 !important;
+  inset: 0 0 var(--taskbar-total) 0 !important;
   width: auto !important;
   height: auto !important;
   min-width: 0;
   min-height: 0;
+  padding: calc(3px + var(--safe-top)) calc(3px + var(--safe-right)) 3px
+    calc(3px + var(--safe-left));
 }
 
 .window--compact {
-  inset: 0 0 var(--w98-taskbar) 0 !important;
+  inset: 0 0 var(--taskbar-total) 0 !important;
   width: auto !important;
   height: auto !important;
   min-width: 0;
   min-height: 0;
-  padding: 0;
+  padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
   border-width: 0;
   box-shadow: none;
 }
@@ -279,9 +286,33 @@
   user-select: none;
 }
 
+.window__titlebar:focus-visible {
+  outline: 2px dotted #ffffff;
+  outline-offset: -3px;
+}
+
 .window--compact > .window__titlebar {
   height: 28px;
   font-size: 12px;
+  touch-action: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes window-swipe-dismiss {
+    from {
+      transform: translateY(var(--window-swipe-offset, 0px));
+      opacity: 1;
+    }
+    to {
+      transform: translateY(110%);
+      opacity: 0;
+    }
+  }
+
+  .window--dismissing {
+    animation: window-swipe-dismiss 160ms ease-in forwards;
+    pointer-events: none;
+  }
 }
 
 .window--inactive .window__titlebar {
@@ -422,6 +453,30 @@
 }
 
 @media (pointer: coarse) {
+  .window__titlebar {
+    min-height: 44px;
+    height: auto;
+  }
+
+  .window--compact > .window__titlebar {
+    min-height: 44px;
+    height: auto;
+    font-size: 13px;
+  }
+
+  .window__btn,
+  .window--compact .window__btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .window--compact .window__btn {
+    font-size: 18px;
+  }
+
   .window__handle--n,
   .window__handle--s {
     height: 6px;
@@ -557,12 +612,16 @@
   z-index: 9000;
   display: grid;
   place-items: center;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   background: rgba(0, 0, 0, 0.18);
 }
 
 .messagebox {
   position: relative;
-  width: min(440px, calc(100vw - 24px));
+  width: min(
+    440px,
+    calc(100vw - var(--safe-left) - var(--safe-right) - 24px)
+  );
   min-width: 0;
   min-height: 0;
 }
@@ -596,11 +655,12 @@
   right: 0;
   bottom: 0;
   z-index: 5000;
-  height: var(--w98-taskbar);
+  height: var(--taskbar-total);
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 2px;
+  padding: 2px calc(2px + var(--safe-right)) calc(2px + var(--safe-bottom))
+    calc(2px + var(--safe-left));
   background: var(--w98-face);
   border-top: 1px solid #ffffff;
   box-shadow: inset 0 1px 0 #ffffff;
@@ -685,8 +745,8 @@
 
 .start-menu {
   position: absolute;
-  left: 2px;
-  bottom: calc(var(--w98-taskbar) + 1px);
+  left: calc(2px + var(--safe-left));
+  bottom: calc(var(--taskbar-total) + 1px);
   z-index: 6000;
   display: flex;
   padding: 2px;
@@ -832,9 +892,9 @@
   }
 
   .desktop__icons {
-    top: 8px;
-    left: 6px;
-    right: 6px;
+    top: calc(8px + var(--safe-top));
+    left: calc(6px + var(--safe-left));
+    right: calc(6px + var(--safe-right));
     bottom: auto;
     width: auto;
     flex-direction: row;
@@ -849,7 +909,8 @@
 
   .taskbar {
     gap: 1px;
-    padding: 2px 3px;
+    padding: 2px calc(3px + var(--safe-right)) calc(2px + var(--safe-bottom))
+      calc(3px + var(--safe-left));
   }
 
   .taskbar__start {
@@ -873,9 +934,9 @@
   }
 
   .start-menu {
-    left: 0;
-    right: 0;
-    bottom: calc(var(--w98-taskbar) + 1px);
+    left: var(--safe-left);
+    right: var(--safe-right);
+    bottom: calc(var(--taskbar-total) + 1px);
     max-width: 100vw;
   }
 
@@ -901,5 +962,39 @@
 @media (max-width: 720px) {
   .window__btn--max {
     display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .window,
+  .messagebox,
+  .start-menu,
+  .taskbar {
+    border-color: CanvasText;
+  }
+
+  .window__titlebar {
+    border-bottom: 1px solid CanvasText;
+  }
+
+  .window__btn {
+    border: 1px solid ButtonText;
+    forced-color-adjust: auto;
+  }
+
+  .window__titlebar:focus-visible,
+  .window__btn:focus-visible,
+  .window .btn98:focus-visible,
+  .messagebox .btn98:focus-visible,
+  .taskbar button:focus-visible,
+  .start-menu button:focus-visible,
+  .start-menu__item:focus-visible:not(:disabled),
+  .start-menu__subitem:focus-visible:not(:disabled),
+  .start-menu__subitem--active:focus-visible:not(:disabled),
+  .menubar__label:focus-visible,
+  .menu__item:focus-visible:not(:disabled),
+  .desktop-icon:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 }

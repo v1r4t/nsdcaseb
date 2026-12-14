@@ -1,0 +1,96 @@
+/* Archive lightbox / Picture and Fax Viewer additions. */
+
+.viewer__stage {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  touch-action: none;
+  user-select: none;
+}
+
+.viewer__stage--zoomed {
+  cursor: grab;
+}
+
+.viewer__stage--dragging {
+  cursor: grabbing;
+}
+
+.viewer__zoom {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.viewer__zoom img {
+  -webkit-user-drag: none;
+  user-select: none;
+  pointer-events: none;
+}
+
+.viewer__zoom .photo--full {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.viewer__zoom .photo--full img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.viewer__sep {
+  width: 2px;
+  height: 22px;
+  margin: 0 3px;
+  border-left: 1px solid #808080;
+  border-right: 1px solid #ffffff;
+}
+
+.viewer__zoom-level {
+  min-width: 38px;
+  text-align: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.viewer__download {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px 4px;
+  text-decoration: none;
+}
+
+.viewer__status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.viewer__caption {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer__album {
+  margin-left: auto;
+  color: #404040;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .viewer__zoom {
+    transition: transform 140ms ease-out;
+  }
+
+  .viewer__stage--dragging .viewer__zoom {
+    transition: none;
+  }
+}

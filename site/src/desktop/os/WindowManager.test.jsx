@@ -1,5 +1,6 @@
-import { act, renderHook } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import Window from './Window'
 import {
   SNAP_THRESHOLD,
   WindowManagerProvider,
@@ -33,6 +34,40 @@ const wrapper = ({ children }) => (
 const open = (result, appKey) => {
   act(() => result.current.openApp(appKey))
   return result.current.windows.find((win) => win.appKey === appKey)
+}
+
+function KeyboardResizeHarness() {
+  const {
+    windows,
+    openApp,
+    closeWindow,
+    setWindowRect,
+    commitWindowRect,
+  } = useWindows()
+  const win = windows.find((item) => item.appKey === 'demo1')
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => (win ? closeWindow(win.id) : openApp('demo1'))}
+      >
+        {win ? 'Close harness' : 'Open harness'}
+      </button>
+      {win ? (
+        <Window
+          win={win}
+          app={apps.demo1}
+          active
+          onClose={() => closeWindow(win.id)}
+          onResize={setWindowRect}
+          onCommitRect={commitWindowRect}
+        >
+          body
+        </Window>
+      ) : null}
+    </>
+  )
 }
 
 beforeEach(() => {
@@ -251,6 +286,151 @@ describe('WindowManager', () => {
     expect(() => {
       act(() => result.current.commitWindowRect(win.id))
     }).not.toThrow()
+  })
+
+  it('closes a window without a guard immediately', () => {
+    const { result } = renderHook(() => useWindows(), { wrapper })
+    const win = open(result, 'demo1')
+
+    let closed = false
+    act(() => {
+      closed = result.current.closeWindow(win.id)
+    })
+
+    expect(closed).toBe(true)
+    expect(result.current.windows).toHaveLength(0)
+    expect(result.current.messages).toHaveLength(0)
+  })
+
+  it('closes immediately when a close guard returns true', () => {
+    const { result } = renderHook(() => useWindows(), { wrapper })
+    const win = open(result, 'demo1')
+    const guard = vi.fn(() => true)
+
+    act(() => {
+      result.current.registerCloseGuard(win.id, guard)
+    })
+    let closed = false
+    act(() => {
+      closed = result.current.closeWindow(win.id)
+    })
+
+    expect(guard).toHaveBeenCalledTimes(1)
+    expect(closed).toBe(true)
+    expect(result.current.windows).toHaveLength(0)
+    expect(result.current.messages).toHaveLength(0)
+  })
+
+  it('blocks close when a guard returns false until Discard is confirmed', () => {
+    const { result } = renderHook(() => useWindows(), { wrapper })
+    const win = open(result, 'demo1')
+    const onDiscard = vi.fn()
+
+    act(() => {
+      result.current.registerCloseGuard(win.id, () => false, { onDiscard })
+    })
+    let closed = true
+    act(() => {
+      closed = result.current.closeWindow(win.id)
+    })
+
+    expect(closed).toBe(false)
+    expect(result.current.windows).toHaveLength(1)
+    const message = result.current.messages[0]
+    expect(message.text).toBe('Discard your draft?')
+    expect(message.buttons).toEqual([
+      { label: 'Keep editing', value: 'keep' },
+      { label: 'Discard', value: 'discard' },
+    ])
+
+    // Keep editing, or dismissing the confirm (Escape/close), leaves the window open.
+    act(() => {
+      message.onAction?.('keep')
+      result.current.closeMessage(message.id)
+    })
+    expect(result.current.windows).toHaveLength(1)
+    expect(onDiscard).not.toHaveBeenCalled()
+
+    const onClosed = vi.fn()
+    act(() => {
+      closed = result.current.closeWindow(win.id, onClosed)
+    })
+    expect(closed).toBe(false)
+    const confirm = result.current.messages[0]
+    act(() => {
+      confirm.onAction?.('discard')
+      result.current.closeMessage(confirm.id)
+    })
+
+    expect(onDiscard).toHaveBeenCalledTimes(1)
+    expect(onClosed).toHaveBeenCalledTimes(1)
+    expect(result.current.windows).toHaveLength(0)
+  })
+
+  it('keeps the window open when the pending confirm is dismissed without Discard', () => {
+    const { result } = renderHook(() => useWindows(), { wrapper })
+    const win = open(result, 'demo1')
+    const onDiscard = vi.fn()
+    const onClosed = vi.fn()
+
+    act(() => {
+      result.current.registerCloseGuard(win.id, () => false, { onDiscard })
+    })
+    act(() => {
+      result.current.closeWindow(win.id, onClosed)
+    })
+    const confirm = result.current.messages[0]
+    act(() => result.current.closeMessage(confirm.id))
+
+    expect(result.current.windows).toHaveLength(1)
+    expect(result.current.messages).toHaveLength(0)
+    expect(onDiscard).not.toHaveBeenCalled()
+    expect(onClosed).not.toHaveBeenCalled()
+  })
+
+  it('stops guarding a window after the unregister cleanup runs', () => {
+    const { result } = renderHook(() => useWindows(), { wrapper })
+    const win = open(result, 'demo1')
+    let unregister
+
+    act(() => {
+      unregister = result.current.registerCloseGuard(win.id, () => false)
+    })
+    act(() => unregister())
+    let closed = false
+    act(() => {
+      closed = result.current.closeWindow(win.id)
+    })
+
+    expect(closed).toBe(true)
+    expect(result.current.windows).toHaveLength(0)
+    expect(result.current.messages).toHaveLength(0)
+  })
+
+  it('still closes when the onDiscard callback throws', () => {
+    const { result } = renderHook(() => useWindows(), { wrapper })
+    const win = open(result, 'demo1')
+
+    act(() => {
+      result.current.registerCloseGuard(win.id, () => false, {
+        onDiscard: () => {
+          throw new Error('discard cleanup failed')
+        },
+      })
+    })
+    act(() => {
+      result.current.closeWindow(win.id)
+    })
+    const confirm = result.current.messages[0]
+
+    expect(() => {
+      act(() => {
+        confirm.onAction?.('discard')
+        result.current.closeMessage(confirm.id)
+      })
+    }).not.toThrow()
+    expect(result.current.windows).toHaveLength(0)
+    expect(result.current.messages).toHaveLength(0)
   })
 })
 
@@ -676,6 +856,54 @@ describe('WindowManager snapping', () => {
       y: 150,
       width: 400,
       height: 300,
+    })
+  })
+
+  it('refits open windows when the viewport rotates', () => {
+    const { result } = renderHook(() => useWindows(), { wrapper })
+    const win = open(result, 'events')
+
+    act(() => result.current.moveWindow(win.id, 100, 300))
+    vi.stubGlobal('innerWidth', 390)
+    vi.stubGlobal('innerHeight', 844)
+    act(() => {
+      window.dispatchEvent(new Event('resize'))
+    })
+
+    expect(result.current.windows[0]).toMatchObject({
+      x: 0,
+      y: 274,
+      width: 390,
+      height: 540,
+    })
+  })
+
+  it('persists a keyboard resize across close and reopen', () => {
+    vi.stubGlobal('innerWidth', 1024)
+    vi.stubGlobal('innerHeight', 768)
+
+    render(
+      <WindowManagerProvider apps={apps}>
+        <KeyboardResizeHarness />
+      </WindowManagerProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open harness' }))
+    const titlebar = screen.getByRole('heading', { level: 2, name: 'One' }).closest(
+      '.window__titlebar',
+    )
+    titlebar.focus()
+    fireEvent.keyDown(titlebar, { key: 'ArrowRight', shiftKey: true })
+
+    expect(JSON.parse(window.localStorage.getItem('nsdc.windowRects.v1'))).toMatchObject({
+      demo1: { width: 416 },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close One' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open harness' }))
+
+    expect(screen.getByRole('region', { name: 'One' })).toHaveStyle({
+      width: '416px',
     })
   })
 })

@@ -13,6 +13,14 @@ export function useWindowActions() {
     }
   }
 
+  // Close/minimize changes the current route as a real history entry so the
+  // browser Back button can reopen the window that was just dismissed.
+  const pushRoute = (route) => {
+    if (route && location.pathname !== route) {
+      navigate(route)
+    }
+  }
+
   const focusAndSync = (id) => {
     const win = windows.find((item) => item.id === id)
     if (!win) return
@@ -31,15 +39,16 @@ export function useWindowActions() {
   const closeAndSync = (id) => {
     const wasActive = activeId === id
     const next = nextRoute(id)
-    closeWindow(id)
-    if (wasActive) navigate(next, { replace: true })
+    closeWindow(id, () => {
+      if (wasActive) pushRoute(next)
+    })
   }
 
   const minimizeAndSync = (id) => {
     const wasActive = activeId === id
     const next = nextRoute(id)
     minimizeWindow(id)
-    if (wasActive) navigate(next, { replace: true })
+    if (wasActive) pushRoute(next)
   }
 
   return { focusAndSync, closeAndSync, minimizeAndSync }

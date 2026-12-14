@@ -30,6 +30,9 @@ export interface PosterVariantBlobs {
 export interface PosterVariantUrls {
   thumb: string;
   full: string;
+  /** Optional encoded widths; take precedence over the default breakpoints. */
+  thumbWidth?: number;
+  fullWidth?: number;
 }
 
 export class PosterVariantError extends Error {
@@ -58,12 +61,56 @@ export function scaledSize(
   return { width: targetWidth, height: Math.max(1, Math.round(safeHeight * scale)) };
 }
 
+/** One width-descriptor candidate for a responsive `srcset`. */
+export interface SrcSetCandidate {
+  url?: string | null;
+  width?: number | null;
+}
+
+/**
+ * Build a width-descriptor `srcset` from candidate URLs.
+ *
+ * Candidates are sorted smallest width first. Repeat URLs collapse to one
+ * entry at their largest declared width; entries without a usable URL or a
+ * positive finite width are skipped. Returns undefined when nothing remains.
+ */
+export function buildSrcSet(
+  candidates: ReadonlyArray<SrcSetCandidate | null | undefined>,
+): string | undefined {
+  const widthsByUrl = new Map<string, number>();
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const url = typeof candidate.url === 'string' ? candidate.url.trim() : '';
+    const rawWidth = candidate.width;
+    if (!url || typeof rawWidth !== 'number' || !Number.isFinite(rawWidth)) continue;
+    const width = Math.round(rawWidth);
+    if (width <= 0) continue;
+    const existing = widthsByUrl.get(url);
+    if (existing === undefined || width > existing) widthsByUrl.set(url, width);
+  }
+  if (widthsByUrl.size === 0) return undefined;
+  return [...widthsByUrl.entries()]
+    .sort((a, b) => a[1] - b[1])
+    .map(([url, width]) => `${url} ${width}w`)
+    .join(', ');
+}
+
+function variantWidth(width: number | null | undefined, fallback: number): number {
+  return typeof width === 'number' && Number.isFinite(width) && width > 0 ? width : fallback;
+}
+
 /** `srcset` for the stored variants; undefined when there are no variants. */
 export function posterVariantSrcSet(
   variants: PosterVariantUrls | null | undefined,
 ): string | undefined {
-  if (!variants?.thumb || !variants?.full) return undefined;
-  return `${variants.thumb} ${POSTER_THUMB_WIDTH}w, ${variants.full} ${POSTER_FULL_WIDTH}w`;
+  if (!variants) return undefined;
+  const thumb = variants.thumb?.trim();
+  const full = variants.full?.trim();
+  if (!thumb || !full) return undefined;
+  return buildSrcSet([
+    { url: thumb, width: variantWidth(variants.thumbWidth, POSTER_THUMB_WIDTH) },
+    { url: full, width: variantWidth(variants.fullWidth, POSTER_FULL_WIDTH) },
+  ]);
 }
 
 /** Image `src`/`srcSet` pair used by public pages. */
@@ -99,14 +146,54 @@ export function posterSources(
 export interface GalleryVariantUrls {
   thumb: string;
   full: string;
+  /** Intrinsic dimensions of the original/full image, when the API supplies them. */
+  width?: number;
+  height?: number;
+  /** Optional per-variant dimensions; take precedence over width/height. */
+  thumbWidth?: number;
+  thumbHeight?: number;
+  fullWidth?: number;
+  fullHeight?: number;
+}
+
+export interface GalleryVariantDimensions {
+  width: number;
+  height: number;
+}
+
+function validDimensions(width: unknown, height: unknown): GalleryVariantDimensions | undefined {
+  if (typeof width !== 'number' || typeof height !== 'number') return undefined;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return undefined;
+  }
+  return { width: Math.round(width), height: Math.round(height) };
+}
+
+/** Intrinsic size for a gallery variant, when the variant metadata includes one. */
+export function galleryVariantDimensions(
+  variants: GalleryVariantUrls | null | undefined,
+  variant: 'thumb' | 'full',
+): GalleryVariantDimensions | undefined {
+  if (!variants) return undefined;
+  const specific =
+    variant === 'full'
+      ? validDimensions(variants.fullWidth, variants.fullHeight)
+      : validDimensions(variants.thumbWidth, variants.thumbHeight);
+  return specific ?? validDimensions(variants.width, variants.height);
 }
 
 /** `srcset` for stored gallery variants; undefined when there are none. */
 export function galleryVariantSrcSet(
   variants: GalleryVariantUrls | null | undefined,
 ): string | undefined {
-  if (!variants?.thumb || !variants?.full) return undefined;
-  return `${variants.thumb} ${GALLERY_THUMB_WIDTH}w, ${variants.full} ${GALLERY_FULL_WIDTH}w`;
+  if (!variants) return undefined;
+  const thumb = variants.thumb?.trim();
+  const full = variants.full?.trim();
+  if (!thumb || !full) return undefined;
+  return buildSrcSet([
+    { url: thumb, width: variantWidth(variants.thumbWidth, GALLERY_THUMB_WIDTH) },
+    { url: full, width: variantWidth(variants.fullWidth, GALLERY_FULL_WIDTH) },
+  ]);
 }
 
 /**

@@ -13,6 +13,12 @@ interface Entry {
   albumTitle: string;
 }
 
+function thumbId(itemId: string): string {
+  return `archive-thumb-${itemId}`;
+}
+
+const ARCHIVE_FILTER_ID = 'archive-album-filter';
+
 export default function ArchiveApp({ windowId }: { windowId: string }) {
   const { data, error, loading, reload } = useAsync(listMedia, []);
   const albums: MediaAlbum[] = data?.albums ?? [];
@@ -29,9 +35,15 @@ export default function ArchiveApp({ windowId }: { windowId: string }) {
       return;
     }
     const photosOnly = entries.filter((candidate) => candidate.item.type === 'image' && candidate.item.url);
-    const photoIndex = photosOnly.findIndex((candidate) => candidate.item.id === entry.item.id);
+    const photoIndex = photosOnly.indexOf(entry);
     openApp('photoViewer', {
-      params: { entries: photosOnly, index: Math.max(0, photoIndex) },
+      params: {
+        entries: photosOnly,
+        index: photoIndex >= 0 ? photoIndex : 0,
+        photoId: entry.item.id,
+        openerId: thumbId(entry.item.id),
+        fallbackId: ARCHIVE_FILTER_ID,
+      },
     });
   };
 
@@ -46,6 +58,7 @@ export default function ArchiveApp({ windowId }: { windowId: string }) {
         <label className="explorer__filter">
           Show:
           <select
+            id={ARCHIVE_FILTER_ID}
             className="select98"
             aria-label="Filter photos by album"
             value={albumId}
@@ -75,6 +88,7 @@ export default function ArchiveApp({ windowId }: { windowId: string }) {
           {entries.map((entry) => (
             <button
               key={entry.item.id}
+              id={thumbId(entry.item.id)}
               type="button"
               className="thumb"
               aria-label={`Open ${entry.item.type === 'video' ? 'video' : 'photo'}: ${

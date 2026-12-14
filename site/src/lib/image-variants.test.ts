@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildSrcSet,
   GALLERY_DIMENSION_STEPS,
   GALLERY_FULL_WIDTH,
   GALLERY_MIN_WIDTH,
@@ -10,6 +11,7 @@ import {
   galleryNeedsCompression,
   galleryPhotoFilename,
   galleryTileSources,
+  galleryVariantDimensions,
   galleryVariantSrcSet,
   GalleryPhotoError,
   generatePosterVariants,
@@ -39,6 +41,93 @@ describe('scaledSize', () => {
   });
 });
 
+describe('buildSrcSet', () => {
+  it('orders candidates from smallest to largest width', () => {
+    expect(
+      buildSrcSet([
+        { url: 'https://cdn.example/full.webp', width: 1600 },
+        { url: 'https://cdn.example/thumb.webp', width: 640 },
+      ]),
+    ).toBe('https://cdn.example/thumb.webp 640w, https://cdn.example/full.webp 1600w');
+  });
+
+  it('dedupes repeated URLs, keeping the largest declared width', () => {
+    expect(
+      buildSrcSet([
+        { url: 'https://cdn.example/photo.webp', width: 640 },
+        { url: 'https://cdn.example/photo.webp', width: 1600 },
+        { url: 'https://cdn.example/photo.webp', width: 640 },
+      ]),
+    ).toBe('https://cdn.example/photo.webp 1600w');
+  });
+
+  it('skips missing or invalid candidates and returns undefined when none remain', () => {
+    expect(buildSrcSet([])).toBeUndefined();
+    expect(
+      buildSrcSet([
+        null,
+        undefined,
+        { url: '', width: 640 },
+        { url: 'https://cdn.example/no-width.webp' },
+        { url: 'https://cdn.example/zero.webp', width: 0 },
+        { url: 'https://cdn.example/negative.webp', width: -10 },
+        { url: 'https://cdn.example/nan.webp', width: Number.NaN },
+      ]),
+    ).toBeUndefined();
+    expect(
+      buildSrcSet([
+        null,
+        { url: '  https://cdn.example/only.webp  ', width: 640 },
+        { url: '', width: 1600 },
+      ]),
+    ).toBe('https://cdn.example/only.webp 640w');
+  });
+
+  it('rejects Infinity, NaN, and non-number widths or URLs', () => {
+    expect(
+      buildSrcSet([
+        { url: 'https://cdn.example/inf.webp', width: Number.POSITIVE_INFINITY },
+        { url: 'https://cdn.example/ninf.webp', width: Number.NEGATIVE_INFINITY },
+        { url: 'https://cdn.example/nan.webp', width: Number.NaN },
+        { url: 'https://cdn.example/string.webp', width: '640' as unknown as number },
+        { url: 123 as unknown as string, width: 640 },
+      ]),
+    ).toBeUndefined();
+  });
+
+  it('rounds fractional widths before sorting descriptors', () => {
+    expect(
+      buildSrcSet([
+        { url: 'https://cdn.example/large.webp', width: 1600.4 },
+        { url: 'https://cdn.example/small.webp', width: 640.6 },
+      ]),
+    ).toBe('https://cdn.example/small.webp 641w, https://cdn.example/large.webp 1600w');
+  });
+});
+
+describe('galleryVariantDimensions', () => {
+  it('is undefined when the metadata carries no usable size', () => {
+    expect(galleryVariantDimensions(null, 'thumb')).toBeUndefined();
+    expect(galleryVariantDimensions({ thumb: 't', full: 'f' }, 'thumb')).toBeUndefined();
+    expect(
+      galleryVariantDimensions({ thumb: 't', full: 'f', width: 0, height: 480 }, 'full'),
+    ).toBeUndefined();
+  });
+
+  it('prefers per-variant dimensions and falls back to shared metadata', () => {
+    const meta = {
+      thumb: 't',
+      full: 'f',
+      width: 1600,
+      height: 900,
+      thumbWidth: 640,
+      thumbHeight: 360,
+    };
+    expect(galleryVariantDimensions(meta, 'thumb')).toEqual({ width: 640, height: 360 });
+    expect(galleryVariantDimensions(meta, 'full')).toEqual({ width: 1600, height: 900 });
+  });
+});
+
 describe('posterVariantSrcSet', () => {
   it('emits 640w and 1600w candidates', () => {
     expect(posterVariantSrcSet(variants)).toBe(`${variants.thumb} 640w, ${variants.full} 1600w`);
@@ -47,6 +136,23 @@ describe('posterVariantSrcSet', () => {
   it('is undefined without variants', () => {
     expect(posterVariantSrcSet(null)).toBeUndefined();
     expect(posterVariantSrcSet(undefined)).toBeUndefined();
+  });
+
+  it('uses provided widths and falls back for invalid widths', () => {
+    expect(posterVariantSrcSet({ ...variants, thumbWidth: 480, fullWidth: 1200 })).toBe(
+      `${variants.thumb} 480w, ${variants.full} 1200w`,
+    );
+    expect(posterVariantSrcSet({ ...variants, thumbWidth: 0, fullWidth: Number.NaN })).toBe(
+      `${variants.thumb} 640w, ${variants.full} 1600w`,
+    );
+  });
+
+  it('dedupes identical URLs and ignores blank URLs', () => {
+    expect(posterVariantSrcSet({ thumb: variants.full, full: variants.full })).toBe(
+      `${variants.full} 1600w`,
+    );
+    expect(posterVariantSrcSet({ thumb: '   ', full: variants.full })).toBeUndefined();
+    expect(posterVariantSrcSet({ thumb: variants.thumb, full: '  ' })).toBeUndefined();
   });
 });
 
@@ -84,6 +190,23 @@ describe('galleryVariantSrcSet', () => {
   it('is undefined when either half is missing', () => {
     expect(galleryVariantSrcSet(null)).toBeUndefined();
     expect(galleryVariantSrcSet({ thumb: gallery.thumb, full: '' })).toBeUndefined();
+  });
+
+  it('uses provided widths and falls back for invalid widths', () => {
+    expect(galleryVariantSrcSet({ ...gallery, thumbWidth: 480, fullWidth: 1200 })).toBe(
+      `${gallery.thumb} 480w, ${gallery.full} 1200w`,
+    );
+    expect(galleryVariantSrcSet({ ...gallery, thumbWidth: 0, fullWidth: Number.POSITIVE_INFINITY })).toBe(
+      `${gallery.thumb} 640w, ${gallery.full} 1600w`,
+    );
+  });
+
+  it('dedupes identical URLs and ignores blank URLs', () => {
+    expect(galleryVariantSrcSet({ thumb: gallery.full, full: gallery.full })).toBe(
+      `${gallery.full} 1600w`,
+    );
+    expect(galleryVariantSrcSet({ thumb: '   ', full: gallery.full })).toBeUndefined();
+    expect(galleryVariantSrcSet({ thumb: gallery.thumb, full: '   ' })).toBeUndefined();
   });
 });
 

@@ -204,6 +204,10 @@ export function snapZoneAt(x, y, { width, height, threshold = SNAP_THRESHOLD } =
   return null
 }
 
+// Safe-area insets are handled in CSS for the taskbar and window chrome. This
+// work-area math deliberately ignores env(safe-area-inset-*) so snap, dialog,
+// fit, and persisted-rect behaviour stay stable; folding insets into geometry
+// is deferred to a later pass rather than rewritten here.
 const currentWorkArea = () => ({
   width: typeof window === 'undefined' ? 1024 : window.innerWidth,
   height: (typeof window === 'undefined' ? 768 : window.innerHeight) - TASKBAR,
@@ -212,14 +216,20 @@ const currentWorkArea = () => ({
 export function WindowManagerProvider({ apps, children }) {
   const [windows, setWindows] = useState([])
   const [messages, setMessages] = useState([])
+  const [announcement, setAnnouncement] = useState('')
   const zRef = useRef(10)
   const windowsRef = useRef(windows)
   const openKeysRef = useRef(new Set())
+  const closeGuardsRef = useRef(new Map())
   const compact = useMediaQuery('(max-width: 720px)')
 
   useEffect(() => {
     windowsRef.current = windows
   }, [windows])
+
+  const announce = useCallback((text) => {
+    if (text) setAnnouncement(text)
+  }, [])
 
   const alertUser = useCallback(
     ({
@@ -250,6 +260,7 @@ export function WindowManagerProvider({ apps, children }) {
         .sort((a, b) => a.z - b.z)
         .at(-1)
       if (!target.minimized && top?.id === id) return
+      if (target.minimized) announce(`${target.title} restored`)
 
       const z = ++zRef.current
       setWindows((current) =>
@@ -368,22 +379,97 @@ export function WindowManagerProvider({ apps, children }) {
             ]
           : [...current, record],
       )
+      // Auto-opened chrome (Welcome/Mail) is ambient: it must not flood the
+      // live region before the visitor has done anything.
+      if (!options.silent && options.announce !== false) {
+        announce(`${app.title} opened`)
+      }
       return true
     },
-    [apps, alertUser, compact, focusWindow],
+    [apps, alertUser, announce, compact, focusWindow],
   )
 
-  const closeWindow = useCallback((id) => {
-    const target = windowsRef.current.find((item) => item.id === id)
-    if (target) openKeysRef.current.delete(target.appKey)
-    setWindows((current) => current.filter((item) => item.id !== id))
+  const registerCloseGuard = useCallback((id, guard, options = {}) => {
+    if (!id || typeof guard !== 'function') return () => {}
+    const entry = {
+      guard,
+      onDiscard: typeof options?.onDiscard === 'function' ? options.onDiscard : null,
+    }
+    closeGuardsRef.current.set(id, entry)
+    return () => {
+      if (closeGuardsRef.current.get(id) === entry) closeGuardsRef.current.delete(id)
+    }
   }, [])
 
-  const minimizeWindow = useCallback((id) => {
-    setWindows((current) =>
-      current.map((item) => (item.id === id ? { ...item, minimized: true } : item)),
-    )
-  }, [])
+  const performClose = useCallback(
+    (id) => {
+      const target = windowsRef.current.find((item) => item.id === id)
+      if (!target) return false
+      openKeysRef.current.delete(target.appKey)
+      closeGuardsRef.current.delete(id)
+      setWindows((current) => current.filter((item) => item.id !== id))
+      announce(`${target.title} closed`)
+      return true
+    },
+    [announce],
+  )
+
+  // A window's guard can veto a close once: false opens a 98-style confirm
+  // (Keep editing / Discard) and only Discard removes the window. The optional
+  // onClosed callback runs once the window really closes, so callers can sync
+  // the route after a deferred confirmation too.
+  const closeWindow = useCallback(
+    (id, onClosed) => {
+      const target = windowsRef.current.find((item) => item.id === id)
+      if (!target) return false
+      const entry = closeGuardsRef.current.get(id)
+      if (entry) {
+        let allowed = true
+        try {
+          allowed = entry.guard() !== false
+        } catch {
+          // A broken guard must never trap a window open.
+          allowed = true
+        }
+        if (!allowed) {
+          alertUser({
+            title: 'NSDC',
+            text: 'Discard your draft?',
+            icon: 'help',
+            buttons: [
+              { label: 'Keep editing', value: 'keep' },
+              { label: 'Discard', value: 'discard' },
+            ],
+            onAction: (value) => {
+              if (value !== 'discard') return
+              try {
+                entry.onDiscard?.()
+              } catch {
+                // Best-effort cleanup must not strand the modal or block close.
+              }
+              if (performClose(id)) onClosed?.()
+            },
+          })
+          return false
+        }
+      }
+      const closed = performClose(id)
+      if (closed) onClosed?.()
+      return closed
+    },
+    [alertUser, performClose],
+  )
+
+  const minimizeWindow = useCallback(
+    (id) => {
+      const target = windowsRef.current.find((item) => item.id === id)
+      setWindows((current) =>
+        current.map((item) => (item.id === id ? { ...item, minimized: true } : item)),
+      )
+      if (target && !target.minimized) announce(`${target.title} minimized`)
+    },
+    [announce],
+  )
 
   const restoreWindow = useCallback(
     (id) => {
@@ -394,6 +480,7 @@ export function WindowManagerProvider({ apps, children }) {
 
   const toggleMaximize = useCallback(
     (id) => {
+      const target = windowsRef.current.find((item) => item.id === id)
       setWindows((current) =>
         current.map((item) => {
           if (item.id !== id) return item
@@ -427,8 +514,9 @@ export function WindowManagerProvider({ apps, children }) {
           }
         }),
       )
+      if (target?.maximized) announce(`${target.title} restored`)
     },
-    [apps],
+    [announce, apps],
   )
 
   const moveWindow = useCallback(
@@ -563,6 +651,7 @@ export function WindowManagerProvider({ apps, children }) {
       const target = windowsRef.current.find((item) => item.id === id)
       if (!target || target.dialog) return false
       if (!target.maximized && !target.snap && !target.prevRect) return false
+      announce(`${target.title} restored`)
 
       const area = currentWorkArea()
       const app = apps[target.appKey]
@@ -587,7 +676,7 @@ export function WindowManagerProvider({ apps, children }) {
       commitWindowRect(id, restored, { fill: true, snap: null })
       return true
     },
-    [apps, commitWindowRect],
+    [announce, apps, commitWindowRect],
   )
 
   const activeId = useMemo(() => {
@@ -595,6 +684,56 @@ export function WindowManagerProvider({ apps, children }) {
     if (visible.length === 0) return null
     return visible.reduce((top, item) => (item.z > top.z ? item : top)).id
   }, [windows])
+
+  // Rotation or a viewport resize must never leave a window sized/placed off
+  // screen with its title bar out of reach. Maximized windows reflow by CSS;
+  // dialogs recenter, snaps recompute their zone, and normal windows fit.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onViewportChange = () => {
+      setWindows((current) => {
+        if (current.length === 0) return current
+        const area = currentWorkArea()
+        let changed = false
+        const next = current.map((item) => {
+          if (item.maximized) return item
+          const app = apps[item.appKey]
+          let rect
+          if (item.dialog) {
+            rect = defaultWindowRect(app, area)
+          } else if (item.snap && isSnapZone(item.snap)) {
+            rect = snapRect(item.snap, area, app)
+          } else {
+            rect = fitRectToWorkArea(
+              { x: item.x, y: item.y, width: item.width, height: item.height },
+              area,
+              app,
+            )
+          }
+          if (!rect) return item
+          if (
+            item.x === rect.x &&
+            item.y === rect.y &&
+            item.width === rect.width &&
+            item.height === rect.height
+          ) {
+            return item
+          }
+          changed = true
+          return { ...item, ...rect }
+        })
+        return changed ? next : current
+      })
+    }
+    window.addEventListener('resize', onViewportChange)
+    window.addEventListener('orientationchange', onViewportChange)
+    window.visualViewport?.addEventListener?.('resize', onViewportChange)
+    return () => {
+      window.removeEventListener('resize', onViewportChange)
+      window.removeEventListener('orientationchange', onViewportChange)
+      window.visualViewport?.removeEventListener?.('resize', onViewportChange)
+    }
+  }, [apps])
 
   // Keyboard snap shortcuts, handled at desktop level so every app inherits
   // them: Ctrl+Alt+Left/Right/Up snaps the active window, Ctrl+Alt+Down restores
@@ -644,11 +783,13 @@ export function WindowManagerProvider({ apps, children }) {
       apps,
       windows,
       messages,
+      announcement,
       activeId,
       compact,
       openApp,
       focusWindow,
       closeWindow,
+      registerCloseGuard,
       minimizeWindow,
       restoreWindow,
       toggleMaximize,
@@ -664,11 +805,13 @@ export function WindowManagerProvider({ apps, children }) {
       apps,
       windows,
       messages,
+      announcement,
       activeId,
       compact,
       openApp,
       focusWindow,
       closeWindow,
+      registerCloseGuard,
       minimizeWindow,
       restoreWindow,
       toggleMaximize,
@@ -695,4 +838,10 @@ export function useWindows() {
     throw new Error('useWindows must be used inside WindowManagerProvider')
   }
   return context
+}
+
+// Apps that can also render standalone (tests, previews) use this optional
+// form: no provider means no window API and no close guard registration.
+export function useOptionalWindows() {
+  return useContext(WindowManagerContext)
 }

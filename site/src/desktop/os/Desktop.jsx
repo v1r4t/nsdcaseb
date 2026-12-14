@@ -11,7 +11,7 @@ import WindowLayer from './WindowLayer'
 import { useWindows } from './WindowManager'
 
 export default function Desktop({ onShutdown, onRestart, onLogoff }) {
-  const { openApp, alertUser } = useWindows()
+  const { openApp, alertUser, announcement } = useWindows()
   const navigate = useNavigate()
   const [selected, setSelected] = useState(null)
   const [startOpen, setStartOpen] = useState(false)
@@ -54,6 +54,15 @@ export default function Desktop({ onShutdown, onRestart, onLogoff }) {
     >
       <h1 className="sr-only">NSDC — National Student Data Corps</h1>
       <RouteBridge />
+      <div
+        className="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        aria-label="Window status"
+      >
+        {announcement}
+      </div>
 
       <div className="desktop__icons" role="group" aria-label="Desktop icons">
         {desktopIcons.map((item) => (

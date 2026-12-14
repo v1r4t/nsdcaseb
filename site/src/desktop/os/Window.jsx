@@ -1,6 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from './icons'
 import MenuBar from './MenuBar'
+import { SWIPE_CLOSE_DURATION, swipeDismissal } from './swipe'
+import { useMediaQuery } from './useMediaQuery'
 import { MIN_HEIGHT, MIN_WIDTH, snapZoneAt, TASKBAR } from './WindowManager'
 
 const HANDLES = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']
@@ -27,7 +29,13 @@ export default function Window({
   const sectionRef = useRef(null)
   const dragRef = useRef(null)
   const resizeRef = useRef(null)
+  const swipeRef = useRef(null)
+  const dismissTimerRef = useRef(null)
   const previewRef = useRef(onSnapPreview)
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const reducedMotionRef = useRef(reducedMotion)
+  const [swipeOffset, setSwipeOffset] = useState(0)
+  const [dismissing, setDismissing] = useState(false)
   const titleId = `window-title-${win.id}`
 
   useEffect(() => {
@@ -37,6 +45,28 @@ export default function Window({
   useEffect(() => {
     previewRef.current = onSnapPreview
   }, [onSnapPreview])
+
+  useEffect(() => {
+    reducedMotionRef.current = reducedMotion
+  }, [reducedMotion])
+
+  useEffect(
+    () => () => {
+      if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current)
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (compact) return
+    swipeRef.current = null
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current)
+      dismissTimerRef.current = null
+    }
+    setSwipeOffset(0)
+    setDismissing(false)
+  }, [compact])
 
   // A window can disappear mid-drag (menu close, route change); clear only a
   // preview that this window owns, and only when it actually unmounts. Parent
@@ -55,14 +85,30 @@ export default function Window({
       : null
 
   const startDrag = (event) => {
-    if (event.button !== 0) return
+    const touchLike =
+      event.pointerType === 'touch' ||
+      event.pointerType === 'pen' ||
+      !event.pointerType
+    if (!touchLike && event.button !== 0) return
     onFocus?.()
     // A press that starts on minimize/maximize/close must keep its own click
     // target. Capturing the pointer on the title bar here retargets pointerup
     // and click to the title bar, so the button handlers never fire.
     if (fromWindowButtons(event)) return
-    // Compact windows fill the screen and have no geometry to drag or snap.
-    if (compact) return
+    // Compact windows fill the screen and have no geometry to drag or snap,
+    // but a downward title-bar swipe dismisses them on touch devices.
+    if (compact) {
+      if (event.pointerType === 'mouse') return
+      swipeRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        currentX: event.clientX,
+        currentY: event.clientY,
+      }
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+      return
+    }
 
     const restoreRect = (win.maximized || win.snap) && win.prevRect ? win.prevRect : null
     const base = { x: win.x, y: win.y, width: win.width, height: win.height }
@@ -86,6 +132,20 @@ export default function Window({
   }
 
   const moveDrag = (event) => {
+    const swipe = swipeRef.current
+    if (
+      swipe &&
+      (event.pointerId === undefined || event.pointerId === swipe.pointerId)
+    ) {
+      swipe.currentX = event.clientX
+      swipe.currentY = event.clientY
+      const { offset } = swipeDismissal({
+        deltaX: swipe.currentX - swipe.startX,
+        deltaY: swipe.currentY - swipe.startY,
+      })
+      setSwipeOffset(offset)
+      return
+    }
     const drag = dragRef.current
     if (!drag) return
     const viewportWidth = window.innerWidth
@@ -146,6 +206,100 @@ export default function Window({
     }
     // Fill keeps a full-height (snapped) window from being stored 16px short.
     onCommitRect?.(win.id, drag.latest, { fill: true })
+  }
+
+  const endTitlePointer = (event) => {
+    const swipe = swipeRef.current
+    if (
+      swipe &&
+      (event.pointerId === undefined || event.pointerId === swipe.pointerId)
+    ) {
+      swipeRef.current = null
+      // The final pointer position can be newer than the last pointermove.
+      // jsdom reports missing coordinates as 0/0, so only that pair uses the
+      // stored position; a real edge-of-screen x=0 or y=0 stays authoritative.
+      const hasPointerUpCoords =
+        Number.isFinite(event.clientX) &&
+        Number.isFinite(event.clientY) &&
+        (event.clientX !== 0 || event.clientY !== 0)
+      const endX = hasPointerUpCoords ? event.clientX : swipe.currentX
+      const endY = hasPointerUpCoords ? event.clientY : swipe.currentY
+      const { shouldClose } = swipeDismissal({
+        deltaX: endX - swipe.startX,
+        deltaY: endY - swipe.startY,
+      })
+      if (!shouldClose) {
+        setSwipeOffset(0)
+        return
+      }
+      const finish = () => {
+        dismissTimerRef.current = null
+        setSwipeOffset(0)
+        setDismissing(false)
+        onClose?.(win.id)
+      }
+      if (reducedMotionRef.current) {
+        finish()
+        return
+      }
+      setDismissing(true)
+      if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current)
+      dismissTimerRef.current = setTimeout(finish, SWIPE_CLOSE_DURATION)
+      return
+    }
+    finishDrag(true)
+  }
+
+  const cancelTitlePointer = (event) => {
+    const swipe = swipeRef.current
+    if (
+      swipe &&
+      (event.pointerId === undefined || event.pointerId === swipe.pointerId)
+    ) {
+      swipeRef.current = null
+      setSwipeOffset(0)
+      return
+    }
+    finishDrag(false)
+  }
+
+  const handleTitlebarKeyDown = (event) => {
+    if (event.target !== event.currentTarget) return
+    if (compact || win.dialog || win.maximized || win.snap) return
+    if (event.ctrlKey || event.altKey || event.metaKey) return
+    const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']
+    if (!keys.includes(event.key)) return
+    event.preventDefault()
+    const step = 16
+    if (event.shiftKey) {
+      const minWidth = app?.minWidth ?? MIN_WIDTH
+      const minHeight = app?.minHeight ?? MIN_HEIGHT
+      const maxWidth = Math.max(minWidth, window.innerWidth - win.x)
+      const maxHeight = Math.max(
+        minHeight,
+        window.innerHeight - TASKBAR - win.y,
+      )
+      const next = { x: win.x, y: win.y, width: win.width, height: win.height }
+      if (event.key === 'ArrowLeft') {
+        next.width = clamp(next.width - step, minWidth, maxWidth)
+      }
+      if (event.key === 'ArrowRight') {
+        next.width = clamp(next.width + step, minWidth, maxWidth)
+      }
+      if (event.key === 'ArrowUp') {
+        next.height = clamp(next.height - step, minHeight, maxHeight)
+      }
+      if (event.key === 'ArrowDown') {
+        next.height = clamp(next.height + step, minHeight, maxHeight)
+      }
+      onResize?.(win.id, next)
+      onCommitRect?.(win.id, next, { fill: true })
+      return
+    }
+    const dx =
+      event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
+    const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0
+    onMove?.(win.id, win.x + dx, win.y + dy)
   }
 
   const startResize = (event, edge) => {
@@ -228,13 +382,21 @@ export default function Window({
     win.maximized ? 'window--maximized' : '',
     win.dialog ? 'window--dialog' : '',
     compact ? 'window--compact' : '',
+    dismissing ? 'window--dismissing' : '',
   ]
     .filter(Boolean)
     .join(' ')
 
+  const swipeStyle =
+    compact && swipeOffset > 0
+      ? {
+          transform: `translateY(${swipeOffset}px)`,
+          '--window-swipe-offset': `${swipeOffset}px`,
+        }
+      : null
   const style =
     win.maximized || compact
-      ? { zIndex: win.z }
+      ? { zIndex: win.z, ...swipeStyle }
       : { left: win.x, top: win.y, width: win.width, height: win.height, zIndex: win.z }
 
   return (
@@ -252,10 +414,13 @@ export default function Window({
     >
       <div
         className="window__titlebar"
+        tabIndex={win.dialog || compact ? undefined : 0}
+        aria-label={`${win.title} window title bar`}
+        onKeyDown={handleTitlebarKeyDown}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
-        onPointerUp={() => finishDrag(true)}
-        onPointerCancel={() => finishDrag(false)}
+        onPointerUp={endTitlePointer}
+        onPointerCancel={cancelTitlePointer}
         onDoubleClick={(event) => {
           if (fromWindowButtons(event)) return
           if (!win.dialog) onToggleMaximize?.(win.id)

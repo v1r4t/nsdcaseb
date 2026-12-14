@@ -85,15 +85,39 @@ export interface AlertOptions {
   onAction?: (value: string) => void;
 }
 
+export type CloseGuard = () => boolean;
+
+export interface CloseGuardOptions {
+  /** Runs only when the user confirms Discard in the close prompt. */
+  onDiscard?: () => void;
+}
+
 export interface WindowsApi {
   apps: Record<string, WindowApp>;
   windows: WindowRecord[];
   messages: Array<{ id: string; title: string; text: string; icon?: string }>;
+  announcement: string;
   activeId: string | null;
   compact: boolean;
-  openApp: (key: string, options?: { x?: number; y?: number; params?: unknown }) => boolean;
+  openApp: (
+    key: string,
+    options?: {
+      x?: number;
+      y?: number;
+      params?: unknown;
+      /** Suppress the live-region announcement for ambient/auto-open windows. */
+      silent?: boolean;
+      announce?: boolean;
+    },
+  ) => boolean;
   focusWindow: (id: string) => void;
-  closeWindow: (id: string) => void;
+  closeWindow: (id: string, onClosed?: () => void) => boolean;
+  /** Registers a per-window close guard; returns an unregister function. */
+  registerCloseGuard: (
+    id: string,
+    guard: CloseGuard,
+    options?: CloseGuardOptions,
+  ) => () => void;
   minimizeWindow: (id: string) => void;
   restoreWindow: (id: string) => void;
   toggleMaximize: (id: string) => void;
@@ -116,3 +140,4 @@ export function WindowManagerProvider(props: {
 }): JSX.Element;
 
 export function useWindows(): WindowsApi;
+export function useOptionalWindows(): WindowsApi | null;

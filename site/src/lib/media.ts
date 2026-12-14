@@ -156,12 +156,15 @@ export class ApiError extends Error {
   readonly status: number;
   /** Machine code from the `{ error }` envelope, or a client-side fallback. */
   readonly error: string;
+  /** Raw server body when no `{ error }` envelope was present. */
+  readonly detail?: string;
 
-  constructor(status: number, error: string) {
+  constructor(status: number, error: string, detail?: string) {
     super(error);
     this.name = 'ApiError';
     this.status = status;
     this.error = error;
+    this.detail = detail;
   }
 }
 
@@ -219,31 +222,110 @@ async function request<T>(path: string, method: Method = 'GET', body?: unknown):
  */
 const UPLOAD_TIMEOUT_MS = 60_000;
 
-async function uploadRequest<T>(path: string, method: 'POST' | 'PATCH', form: FormData): Promise<T> {
-  let response: Response;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
-  try {
-    response = await fetch(path, {
-      method,
-      credentials: 'include',
-      body: form,
-      signal: controller.signal,
-    });
-  } catch {
-    throw new ApiError(0, 'network_error');
-  } finally {
-    clearTimeout(timer);
-  }
-  const raw = await response.text().catch(() => '');
+export interface UploadOptions {
+  /** Real byte-upload progress 0–100, or null when the browser cannot compute it. */
+  onProgress?: (percent: number | null) => void;
+  /** Fires once every request byte is sent; the server may still be processing. */
+  onUploaded?: () => void;
+  /** Abort the request; rejects with ApiError(0, 'cancelled'). */
+  signal?: AbortSignal;
+}
+
+function uploadError(status: number, raw: string): ApiError {
   let payload: unknown = null;
   try {
     payload = raw.length > 0 ? JSON.parse(raw) : null;
   } catch {
     payload = null;
   }
-  if (!response.ok) throw new ApiError(response.status, errorCode(payload, response.status));
-  return payload as T;
+  const envelope =
+    payload && typeof payload === 'object' ? (payload as { error?: unknown }).error : undefined;
+  if (typeof envelope === 'string' && envelope.length > 0) return new ApiError(status, envelope);
+  const detail = raw.trim().slice(0, 300);
+  return new ApiError(status, errorCode(payload, status), detail || undefined);
+}
+
+/**
+ * XHR (not fetch) so the caller gets real upload progress and can abort an
+ * in-flight photo upload. Status/body parsing matches `request`.
+ */
+function uploadRequest<T>(
+  path: string,
+  method: 'POST' | 'PATCH',
+  form: FormData,
+  options: UploadOptions = {},
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (options.signal?.aborted) {
+      reject(new ApiError(0, 'cancelled'));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+    let lastPercent: number | null = null;
+    let onAbort = (): void => {};
+
+    const finish = (action: () => void): void => {
+      if (settled) return;
+      settled = true;
+      options.signal?.removeEventListener('abort', onAbort);
+      action();
+    };
+    const fail = (err: ApiError): void => finish(() => reject(err));
+    onAbort = (): void => {
+      if (settled) return;
+      xhr.abort();
+      fail(new ApiError(0, 'cancelled'));
+    };
+
+    xhr.open(method, path, true);
+    xhr.withCredentials = true;
+    xhr.timeout = UPLOAD_TIMEOUT_MS;
+    xhr.upload.onprogress = (event) => {
+      if (settled) return;
+      if (event.lengthComputable && event.total > 0) {
+        const percent = Math.max(0, Math.min(100, Math.round((event.loaded / event.total) * 100)));
+        lastPercent = percent;
+        options.onProgress?.(percent);
+      } else {
+        lastPercent = null;
+        options.onProgress?.(null);
+      }
+    };
+    xhr.upload.onload = () => {
+      if (settled) return;
+      // All request bytes are sent even when progress length was unknown.
+      if (lastPercent !== 100) {
+        lastPercent = 100;
+        options.onProgress?.(100);
+      }
+      options.onUploaded?.();
+    };
+    xhr.onerror = () => fail(new ApiError(0, 'network_error'));
+    xhr.ontimeout = () => fail(new ApiError(0, 'network_error'));
+    xhr.onabort = () => fail(new ApiError(0, 'cancelled'));
+    xhr.onload = () => {
+      if (settled) return;
+      if (xhr.status === 0) {
+        fail(new ApiError(0, 'network_error'));
+        return;
+      }
+      const raw = typeof xhr.responseText === 'string' ? xhr.responseText : '';
+      if (xhr.status < 200 || xhr.status >= 300) {
+        fail(uploadError(xhr.status, raw));
+        return;
+      }
+      let payload: unknown = null;
+      try {
+        payload = raw.length > 0 ? JSON.parse(raw) : null;
+      } catch {
+        payload = null;
+      }
+      finish(() => resolve(payload as T));
+    };
+    options.signal?.addEventListener('abort', onAbort);
+    xhr.send(form);
+  });
 }
 
 function appendItemFields(form: FormData, input: ItemPhotoInput): void {
@@ -299,11 +381,15 @@ export function updateItem(id: string, patch: ItemPatch): Promise<OkResponse> {
  * Create an image item with a multipart body: metadata fields, the `photo`
  * original, and the optional `photo_thumb` / `photo_full` WebP pair.
  */
-export function createItemPhoto(input: ItemPhotoInput, files: ItemPhotoFiles): Promise<ItemPhotoResponse> {
+export function createItemPhoto(
+  input: ItemPhotoInput,
+  files: ItemPhotoFiles,
+  options?: UploadOptions,
+): Promise<ItemPhotoResponse> {
   const form = new FormData();
   appendItemFields(form, input);
   appendItemPhoto(form, files);
-  return uploadRequest<ItemPhotoResponse>('/api/media/items', 'POST', form);
+  return uploadRequest<ItemPhotoResponse>('/api/media/items', 'POST', form, options);
 }
 
 /**
@@ -315,11 +401,17 @@ export function updateItemPhoto(
   id: string,
   input: ItemPhotoInput,
   files: ItemPhotoFiles,
+  options?: UploadOptions,
 ): Promise<ItemPhotoResponse> {
   const form = new FormData();
   appendItemFields(form, input);
   appendItemPhoto(form, files);
-  return uploadRequest<ItemPhotoResponse>(`/api/media/items/${encodeURIComponent(id)}`, 'PATCH', form);
+  return uploadRequest<ItemPhotoResponse>(
+    `/api/media/items/${encodeURIComponent(id)}`,
+    'PATCH',
+    form,
+    options,
+  );
 }
 
 export function deleteItem(id: string): Promise<DeletedResponse> {

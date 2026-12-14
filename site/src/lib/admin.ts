@@ -11,12 +11,15 @@ export class ApiError extends Error {
   readonly status: number;
   /** Machine code from the `{ error }` envelope, or a client-side fallback. */
   readonly error: string;
+  /** Raw server body when no `{ error }` envelope was present. */
+  readonly detail?: string;
 
-  constructor(status: number, error: string) {
+  constructor(status: number, error: string, detail?: string) {
     super(error);
     this.name = 'ApiError';
     this.status = status;
     this.error = error;
+    this.detail = detail;
   }
 }
 
@@ -160,37 +163,123 @@ export function sendBroadcast(input: {
   return request<{ queued: number }>('/api/admin/broadcast', 'POST', input);
 }
 
-/**
- * Upload the optional broadcast image to the worker, which stores it in the
- * public `email-assets` bucket and returns the only URL it will accept back.
- */
-export async function uploadBroadcastImage(file: File): Promise<{ url: string }> {
-  const form = new FormData();
-  form.append('image', file);
-  let response: Response;
-  const controller = new AbortController();
-  // Image bytes can be several MB; give the upload longer than a JSON call.
-  const timer = setTimeout(() => controller.abort(), 60_000);
-  try {
-    response = await fetch('/api/admin/email/image', {
-      method: 'POST',
-      credentials: 'include',
-      body: form,
-      signal: controller.signal,
-    });
-  } catch {
-    throw new ApiError(0, 'network_error');
-  } finally {
-    clearTimeout(timer);
-  }
-  const raw = await response.text().catch(() => '');
+export interface UploadOptions {
+  /** Real byte-upload progress 0–100, or null when the browser cannot compute it. */
+  onProgress?: (percent: number | null) => void;
+  /** Fires once every request byte is sent; the server may still be processing. */
+  onUploaded?: () => void;
+  /** Abort the request; rejects with ApiError(0, 'cancelled'). */
+  signal?: AbortSignal;
+}
+
+function uploadError(status: number, raw: string): ApiError {
   let payload: unknown = null;
   try {
     payload = raw.length > 0 ? JSON.parse(raw) : null;
   } catch {
     payload = null;
   }
-  if (!response.ok) throw new ApiError(response.status, errorCode(payload, response.status));
+  const envelope =
+    payload && typeof payload === 'object' ? (payload as { error?: unknown }).error : undefined;
+  if (typeof envelope === 'string' && envelope.length > 0) return new ApiError(status, envelope);
+  const detail = raw.trim().slice(0, 300);
+  return new ApiError(status, errorCode(payload, status), detail || undefined);
+}
+
+/**
+ * XHR (not fetch) so the composer gets real upload progress and can abort an
+ * in-flight image upload. Status/body parsing matches `request`.
+ */
+function xhrUpload<T>(
+  path: string,
+  form: FormData,
+  options: UploadOptions,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (options.signal?.aborted) {
+      reject(new ApiError(0, 'cancelled'));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+    let lastPercent: number | null = null;
+    let onAbort = (): void => {};
+
+    const finish = (action: () => void): void => {
+      if (settled) return;
+      settled = true;
+      options.signal?.removeEventListener('abort', onAbort);
+      action();
+    };
+    const fail = (err: ApiError): void => finish(() => reject(err));
+    onAbort = (): void => {
+      if (settled) return;
+      xhr.abort();
+      fail(new ApiError(0, 'cancelled'));
+    };
+
+    xhr.open('POST', path, true);
+    xhr.withCredentials = true;
+    // Image bytes can be several MB; give the upload longer than a JSON call.
+    xhr.timeout = 60_000;
+    xhr.upload.onprogress = (event) => {
+      if (settled) return;
+      if (event.lengthComputable && event.total > 0) {
+        const percent = Math.max(0, Math.min(100, Math.round((event.loaded / event.total) * 100)));
+        lastPercent = percent;
+        options.onProgress?.(percent);
+      } else {
+        lastPercent = null;
+        options.onProgress?.(null);
+      }
+    };
+    xhr.upload.onload = () => {
+      if (settled) return;
+      // All request bytes are sent even when progress length was unknown.
+      if (lastPercent !== 100) {
+        lastPercent = 100;
+        options.onProgress?.(100);
+      }
+      options.onUploaded?.();
+    };
+    xhr.onerror = () => fail(new ApiError(0, 'network_error'));
+    xhr.ontimeout = () => fail(new ApiError(0, 'network_error'));
+    xhr.onabort = () => fail(new ApiError(0, 'cancelled'));
+    xhr.onload = () => {
+      if (settled) return;
+      if (xhr.status === 0) {
+        fail(new ApiError(0, 'network_error'));
+        return;
+      }
+      const raw = typeof xhr.responseText === 'string' ? xhr.responseText : '';
+      if (xhr.status < 200 || xhr.status >= 300) {
+        fail(uploadError(xhr.status, raw));
+        return;
+      }
+      let payload: unknown = null;
+      try {
+        payload = raw.length > 0 ? JSON.parse(raw) : null;
+      } catch {
+        payload = null;
+      }
+      finish(() => resolve(payload as T));
+    };
+    options.signal?.addEventListener('abort', onAbort);
+    xhr.send(form);
+  });
+}
+
+/**
+ * Upload the optional broadcast image to the worker, which stores it in the
+ * public `email-assets` bucket and returns the only URL it will accept back.
+ */
+export async function uploadBroadcastImage(
+  file: File,
+  options: UploadOptions = {},
+): Promise<{ url: string }> {
+  const form = new FormData();
+  form.append('image', file);
+  const payload = await xhrUpload<unknown>('/api/admin/email/image', form, options);
   const url = payload && typeof payload === 'object' ? (payload as { url?: unknown }).url : undefined;
   // Never let a malformed envelope silently queue a text-only broadcast.
   if (typeof url !== 'string' || url.length === 0) throw new ApiError(0, 'invalid_response');

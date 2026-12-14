@@ -4,8 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '../../lib/projects';
-import { WindowManagerProvider } from '../os/WindowManager';
-import { routeForPath } from '../os/apps';
+import RouteBridge from '../os/RouteBridge';
+import { WindowManagerProvider, useWindows } from '../os/WindowManager';
+import { apps, routeForPath } from '../os/apps';
 import EventsApp from './EventsApp';
 import ProjectsApp from './ProjectsApp';
 import RecruitApp from './RecruitApp';
@@ -33,6 +34,18 @@ vi.mock('../../lib/site', () => ({ loadSiteState }));
 vi.mock('../../lib/recruitment', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/recruitment')>();
   return { ...actual, submitApplication, lookupStatus };
+});
+
+vi.mock('./EventDetailApp', () => ({
+  default: ({ windowId, params }: { windowId: string; params?: { id?: string } }) => (
+    <p data-testid="event-detail-mock">
+      Event {params?.id} opened in {windowId}
+    </p>
+  ),
+}));
+
+vi.mock('./AboutApp', () => {
+  throw new Error('About chunk failed to load');
 });
 
 function renderEvents() {
@@ -151,6 +164,81 @@ describe('routeForPath', () => {
       params: { id: 'proj-1' },
     });
     expect(routeForPath('/missing')).toEqual({ appKey: 'notFound', params: undefined });
+  });
+});
+
+const registry = apps as Record<
+  string,
+  {
+    Component: (props: {
+      app?: unknown;
+      windowId: string;
+      params?: unknown;
+    }) => ReactNode;
+  }
+>;
+
+function RegistryWindows() {
+  const { windows } = useWindows();
+  return (
+    <>
+      {windows.map((win) => {
+        const app = registry[win.appKey];
+        if (!app) return null;
+        const Component = app.Component;
+        return (
+          <Component
+            key={win.id}
+            app={app}
+            windowId={win.id}
+            params={win.params}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+describe('lazy app registry', () => {
+  it('opens a deep-linked lazy app through the window fallback with params', async () => {
+    render(
+      <MemoryRouter initialEntries={['/registrations/evt-1']}>
+        <WindowManagerProvider apps={apps}>
+          <RouteBridge />
+          <RegistryWindows />
+        </WindowManagerProvider>
+      </MemoryRouter>,
+    );
+
+    const loading = screen.getByRole('status');
+    expect(loading).toHaveClass('app-loading');
+    expect(loading).toHaveTextContent('Starting …');
+
+    const content = await screen.findByTestId('event-detail-mock');
+    expect(content).toHaveTextContent(/Event evt-1 opened in win-/);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('keeps the desktop mounted and offers retry when a lazy app fails to load', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      render(
+        <MemoryRouter initialEntries={['/about']}>
+          <WindowManagerProvider apps={apps}>
+            <RouteBridge />
+            <RegistryWindows />
+            <p>Desktop remains mounted</p>
+          </WindowManagerProvider>
+        </MemoryRouter>,
+      );
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('This program could not start.');
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+      expect(screen.getByText('Desktop remains mounted')).toBeInTheDocument();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });
 

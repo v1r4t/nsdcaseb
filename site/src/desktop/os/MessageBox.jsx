@@ -11,12 +11,35 @@ export default function MessageBox({
   onClose,
 }) {
   const dialogRef = useRef(null)
+  const openerRef = useRef(null)
   const titleId = 'message-title'
   const textId = 'message-text'
 
   useEffect(() => {
+    const active = document.activeElement
+    // Body/documentElement are not meaningful openers and are not focusable in
+    // every browser; ignoring them lets cleanup return to the active window.
+    openerRef.current =
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      active !== document.documentElement
+        ? active
+        : null
     const first = dialogRef.current?.querySelector('.messagebox__buttons button')
     first?.focus()
+    return () => {
+      const opener = openerRef.current
+      if (opener && opener.isConnected && typeof opener.focus === 'function') {
+        opener.focus({ preventScroll: true })
+        return
+      }
+      for (const selector of ['.window--active', '.taskbar button', '.desktop']) {
+        const fallback = document.querySelector(selector)
+        if (!(fallback instanceof HTMLElement)) continue
+        fallback.focus({ preventScroll: true })
+        if (document.activeElement === fallback) return
+      }
+    }
   }, [])
 
   useEffect(() => {
@@ -33,7 +56,10 @@ export default function MessageBox({
       if (focusable.length === 0) return
       const first = focusable[0]
       const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
+      if (!dialogRef.current?.contains(document.activeElement)) {
+        event.preventDefault()
+        first.focus()
+      } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault()
         last.focus()
       } else if (!event.shiftKey && document.activeElement === last) {

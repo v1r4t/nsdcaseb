@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { loadSiteState } from '../../lib/site';
 import {
@@ -19,6 +19,7 @@ import type {
 } from '../../lib/recruitment';
 import { Icon } from '../os/icons';
 import { Button, Tabs } from '../os/ui';
+import { useOptionalWindows } from '../os/WindowManager';
 
 const EMPTY_FORM: ApplicationInput = {
   name: '',
@@ -32,6 +33,65 @@ const EMPTY_FORM: ApplicationInput = {
   time_commitment: '',
   remarks: '',
 };
+
+const DRAFT_KEY = 'nsdc.recruitDraft.v1';
+const DRAFT_SAVE_DELAY = 250;
+
+type RecruitTab = 'apply' | 'status';
+
+interface RecruitDraft {
+  form: ApplicationInput;
+  tab: RecruitTab;
+}
+
+function hasDraftContent(form: ApplicationInput): boolean {
+  return (Object.keys(EMPTY_FORM) as Array<keyof ApplicationInput>).some((key) => {
+    const value = form[key];
+    return typeof value === 'string' && value.trim().length > 0;
+  });
+}
+
+function readDraft(): RecruitDraft | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const record = parsed as { form?: unknown; tab?: unknown };
+    if (!record.form || typeof record.form !== 'object') return null;
+    const source = record.form as Record<string, unknown>;
+    const form: ApplicationInput = { ...EMPTY_FORM };
+    for (const key of Object.keys(EMPTY_FORM) as Array<keyof ApplicationInput>) {
+      const value = source[key];
+      if (typeof value === 'string') {
+        (form as Record<keyof ApplicationInput, string | undefined>)[key] = value;
+      }
+    }
+    if (!hasDraftContent(form)) return null;
+    return { form, tab: record.tab === 'status' ? 'status' : 'apply' };
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(draft: RecruitDraft) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // Remembering a draft is optional; private mode and quota errors are fine.
+  }
+}
+
+function clearSavedDraft() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // Ignore storage failures.
+  }
+}
 
 function submitError(error: unknown): string {
   if (!(error instanceof RecruitmentApiError)) return 'Something went wrong. Please try again.';
@@ -68,10 +128,12 @@ function FieldError({ id, message }: { id: string; message?: string }) {
   );
 }
 
-export default function RecruitApp() {
-  const [tab, setTab] = useState<'apply' | 'status'>('apply');
+export default function RecruitApp({ windowId }: { windowId?: string } = {}) {
+  const [restoredDraft] = useState<RecruitDraft | null>(() => readDraft());
+  const [tab, setTab] = useState<RecruitTab>(restoredDraft?.tab ?? 'apply');
+  const [draftNotice, setDraftNotice] = useState(Boolean(restoredDraft));
   const [open, setOpen] = useState<boolean | null>(null);
-  const [form, setForm] = useState<ApplicationInput>(EMPTY_FORM);
+  const [form, setForm] = useState<ApplicationInput>(restoredDraft?.form ?? EMPTY_FORM);
   const [errors, setErrors] = useState<ApplicationErrors>({});
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState<{ status: ApplicationStatus } | null>(null);
@@ -83,6 +145,17 @@ export default function RecruitApp() {
   const [statusError, setStatusError] = useState('');
   const [statusBusy, setStatusBusy] = useState(false);
 
+  const windows = useOptionalWindows();
+  const registerCloseGuard = windows?.registerCloseGuard;
+
+  const latestDraftRef = useRef({ form, tab });
+  const draftTimerRef = useRef<number | null>(null);
+  const skipInitialSaveRef = useRef(true);
+  const discardedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const submitSessionRef = useRef(0);
+  const dirty = hasDraftContent(form);
+
   useEffect(() => {
     let active = true;
     void loadSiteState().then((state) => {
@@ -93,10 +166,88 @@ export default function RecruitApp() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!registerCloseGuard || !windowId) return;
+    return registerCloseGuard(windowId, () => !dirty, {
+      onDiscard: () => {
+        discardedRef.current = true;
+        submitSessionRef.current += 1;
+        if (draftTimerRef.current !== null) {
+          window.clearTimeout(draftTimerRef.current);
+          draftTimerRef.current = null;
+        }
+        latestDraftRef.current = { form: EMPTY_FORM, tab: 'apply' };
+        clearSavedDraft();
+      },
+    });
+  }, [dirty, registerCloseGuard, windowId]);
+
+  useEffect(() => {
+    latestDraftRef.current = { form, tab };
+    if (skipInitialSaveRef.current) {
+      skipInitialSaveRef.current = false;
+      return;
+    }
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = null;
+    }
+    if (!hasDraftContent(form)) {
+      clearSavedDraft();
+      return;
+    }
+    draftTimerRef.current = window.setTimeout(() => {
+      draftTimerRef.current = null;
+      if (discardedRef.current) return;
+      writeDraft({ form, tab });
+    }, DRAFT_SAVE_DELAY);
+  }, [form, tab]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const flushDraft = () => {
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = null;
+      }
+      if (discardedRef.current) return;
+      const latest = latestDraftRef.current;
+      if (hasDraftContent(latest.form)) writeDraft(latest);
+    };
+    const onPageHide = () => flushDraft();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushDraft();
+    };
+    window.addEventListener('pagehide', onPageHide);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      mountedRef.current = false;
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      flushDraft();
+    };
+  }, []);
+
+  const discardDraft = () => {
+    submitSessionRef.current += 1;
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = null;
+    }
+    latestDraftRef.current = { form: EMPTY_FORM, tab: 'apply' };
+    clearSavedDraft();
+    setForm(EMPTY_FORM);
+    setTab('apply');
+    setDraftNotice(false);
+    setErrors({});
+    setError('');
+  };
+
   const setValue = (field: keyof ApplicationInput, value: string) => {
     setForm((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
     setError('');
+    setDraftNotice(false);
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -107,6 +258,7 @@ export default function RecruitApp() {
     setErrors(found);
     if (Object.keys(found).length > 0) return;
 
+    const submitToken = submitSessionRef.current;
     setBusy(true);
     try {
       const result = await submitApplication({
@@ -121,14 +273,23 @@ export default function RecruitApp() {
         time_commitment: form.time_commitment.trim(),
         remarks: form.remarks?.trim() || undefined,
       });
+      if (!mountedRef.current || submitSessionRef.current !== submitToken) return;
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = null;
+      }
+      clearSavedDraft();
+      latestDraftRef.current = { form: EMPTY_FORM, tab };
+      setDraftNotice(false);
       setStatusEmail(form.email.trim());
       setStatusReg(form.reg_number.trim());
       setReceipt({ status: result.status });
       setForm(EMPTY_FORM);
     } catch (err) {
+      if (!mountedRef.current || submitSessionRef.current !== submitToken) return;
       setError(submitError(err));
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -174,13 +335,20 @@ export default function RecruitApp() {
           </div>
         </header>
 
+        {draftNotice && (
+          <div className="recruit__notice" role="status">
+            <span>Continue your draft?</span>{' '}
+            <Button onClick={discardDraft}>Discard</Button>
+          </div>
+        )}
+
         <Tabs
           tabs={[
             { id: 'apply', label: 'Apply' },
             { id: 'status', label: 'Check status' },
           ]}
           active={tab}
-          onSelect={(next) => setTab(next as typeof tab)}
+          onSelect={(next) => setTab(next as RecruitTab)}
           idBase="recruit-tab"
         />
 
