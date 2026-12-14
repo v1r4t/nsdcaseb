@@ -8,6 +8,7 @@ import { handleMediaApi } from './media';
 import { handleProjectsApi } from './projects';
 import { handleRecruitmentApi } from './recruitment';
 import { handleScheduled } from './email';
+import { keepSupabaseAlive } from './keepalive';
 import { applySecurityHeaders } from './security-headers';
 import {
   buildSitemap,
@@ -321,5 +322,6 @@ export default {
 
   async scheduled(_controller: ScheduledController, env: SiteEnv): Promise<void> {
     await handleScheduled(env);
+    await keepSupabaseAlive(env);
   },
 } satisfies ExportedHandler<SiteEnv>;
