@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { Icon } from './icons'
 import MenuBar from './MenuBar'
+import { MIN_HEIGHT, MIN_WIDTH, snapZoneAt, TASKBAR } from './WindowManager'
 
-const TASKBAR = 30
+const HANDLES = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max)
 
 export default function Window({
@@ -16,20 +17,42 @@ export default function Window({
   onToggleMaximize,
   onMove,
   onResize,
+  onCommitRect,
+  onSnap,
+  onRestoreRect,
+  onSnapPreview,
   onMenuAction,
   children,
 }) {
   const sectionRef = useRef(null)
   const dragRef = useRef(null)
   const resizeRef = useRef(null)
+  const previewRef = useRef(onSnapPreview)
   const titleId = `window-title-${win.id}`
 
   useEffect(() => {
     if (active) sectionRef.current?.focus({ preventScroll: true })
   }, [active])
 
+  useEffect(() => {
+    previewRef.current = onSnapPreview
+  }, [onSnapPreview])
+
+  // A window can disappear mid-drag (menu close, route change); clear only a
+  // preview that this window owns, and only when it actually unmounts. Parent
+  // re-renders hand us a new callback identity, so the unmount effect must not
+  // depend on it.
+  useEffect(() => () => previewRef.current?.(null), [])
+
   const fromWindowButtons = (event) =>
     event.target instanceof Element && event.target.closest('.window__buttons')
+
+  // The preview and the drop both consume the same helper, so the payload has
+  // to carry the app minima as well as the zone.
+  const previewFor = (zone) =>
+    zone
+      ? { zone, minWidth: app?.minWidth, minHeight: app?.minHeight }
+      : null
 
   const startDrag = (event) => {
     if (event.button !== 0) return
@@ -38,13 +61,27 @@ export default function Window({
     // target. Capturing the pointer on the title bar here retargets pointerup
     // and click to the title bar, so the button handlers never fire.
     if (fromWindowButtons(event)) return
-    if (compact || win.maximized) return
+    // Compact windows fill the screen and have no geometry to drag or snap.
+    if (compact) return
+
+    const restoreRect = (win.maximized || win.snap) && win.prevRect ? win.prevRect : null
+    const base = { x: win.x, y: win.y, width: win.width, height: win.height }
+
     dragRef.current = {
       pointerX: event.clientX,
       pointerY: event.clientY,
-      x: win.x,
-      y: win.y,
+      x: base.x,
+      y: base.y,
+      width: base.width,
+      height: base.height,
+      moved: false,
+      latest: null,
+      zone: null,
+      // The restore is deferred until the first pointer move so a plain click
+      // on a maximized or snapped title bar still just focuses the window.
+      restoreRect,
     }
+    if (!win.dialog) onSnapPreview?.(null)
     event.currentTarget.setPointerCapture?.(event.pointerId)
   }
 
@@ -53,27 +90,74 @@ export default function Window({
     if (!drag) return
     const viewportWidth = window.innerWidth
     const viewportHeight = window.innerHeight - TASKBAR
-    const nextX = clamp(
-      drag.x + event.clientX - drag.pointerX,
-      -win.width + 96,
-      viewportWidth - 96,
-    )
-    const nextY = clamp(drag.y + event.clientY - drag.pointerY, 0, viewportHeight - 24)
+    let dx = event.clientX - drag.pointerX
+    let dy = event.clientY - drag.pointerY
+
+    if (drag.restoreRect) {
+      // Bring back the pre-snap size and anchor the restored title bar under
+      // the pointer, then continue the drag from here.
+      const restored = drag.restoreRect
+      drag.restoreRect = null
+      drag.pointerX = event.clientX
+      drag.pointerY = event.clientY
+      drag.x = clamp(
+        event.clientX - restored.width / 2,
+        -restored.width + 96,
+        viewportWidth - 96,
+      )
+      drag.y = clamp(event.clientY - 10, 0, viewportHeight - 24)
+      drag.width = restored.width
+      drag.height = restored.height
+      drag.moved = true
+      dx = 0
+      dy = 0
+      onRestoreRect?.(win.id)
+    }
+
+    if (dx !== 0 || dy !== 0) drag.moved = true
+    const nextX = clamp(drag.x + dx, -drag.width + 96, viewportWidth - 96)
+    const nextY = clamp(drag.y + dy, 0, viewportHeight - 24)
+    drag.latest = { x: nextX, y: nextY, width: drag.width, height: drag.height }
+
+    // Dialogs do not snap; their centered geometry is their contract.
+    const zone = win.dialog
+      ? null
+      : snapZoneAt(event.clientX, event.clientY, {
+          width: viewportWidth,
+          height: viewportHeight,
+        })
+    if (zone !== drag.zone) {
+      drag.zone = zone
+      onSnapPreview?.(previewFor(zone))
+    }
+
     onMove?.(win.id, nextX, nextY)
   }
 
-  const endDrag = () => {
+  const finishDrag = (applySnap) => {
+    const drag = dragRef.current
     dragRef.current = null
+    if (!drag) return
+    if (!win.dialog) onSnapPreview?.(null)
+    if (!drag.moved) return
+    if (applySnap && drag.zone) {
+      onSnap?.(win.id, drag.zone)
+      return
+    }
+    // Fill keeps a full-height (snapped) window from being stored 16px short.
+    onCommitRect?.(win.id, drag.latest, { fill: true })
   }
 
-  const startResize = (event) => {
+  const startResize = (event, edge) => {
     if (event.button !== 0) return
     onFocus?.()
     resizeRef.current = {
       pointerX: event.clientX,
       pointerY: event.clientY,
-      width: win.width,
-      height: win.height,
+      edge,
+      rect: { x: win.x, y: win.y, width: win.width, height: win.height },
+      moved: false,
+      latest: null,
     }
     event.currentTarget.setPointerCapture?.(event.pointerId)
   }
@@ -81,25 +165,61 @@ export default function Window({
   const moveResize = (event) => {
     const resize = resizeRef.current
     if (!resize) return
+    const dx = event.clientX - resize.pointerX
+    const dy = event.clientY - resize.pointerY
+    if (dx === 0 && dy === 0) return
+    resize.moved = true
+
+    const { edge, rect } = resize
+    const minWidth = app?.minWidth ?? MIN_WIDTH
+    const minHeight = app?.minHeight ?? MIN_HEIGHT
     const viewportWidth = window.innerWidth
     const viewportHeight = window.innerHeight - TASKBAR
-    const minWidth = app?.minWidth ?? 300
-    const minHeight = app?.minHeight ?? 180
-    const nextWidth = clamp(
-      resize.width + event.clientX - resize.pointerX,
-      minWidth,
-      Math.max(minWidth, viewportWidth - win.x - 8),
-    )
-    const nextHeight = clamp(
-      resize.height + event.clientY - resize.pointerY,
-      minHeight,
-      Math.max(minHeight, viewportHeight - win.y - 8),
-    )
-    onResize?.(win.id, nextWidth, nextHeight)
+    const maxWidth = Math.max(minWidth, viewportWidth - 16)
+    const maxHeight = Math.max(minHeight, viewportHeight - 16)
+    let { x, y, width, height } = rect
+
+    if (edge.includes('e')) {
+      width = clamp(
+        rect.width + dx,
+        minWidth,
+        Math.max(minWidth, Math.min(maxWidth, viewportWidth - rect.x)),
+      )
+    } else if (edge.includes('w')) {
+      const right = rect.x + rect.width
+      width = clamp(
+        rect.width - dx,
+        minWidth,
+        Math.max(minWidth, Math.min(maxWidth, right)),
+      )
+      x = right - width
+    }
+
+    if (edge.includes('s')) {
+      height = clamp(
+        rect.height + dy,
+        minHeight,
+        Math.max(minHeight, Math.min(maxHeight, viewportHeight - rect.y)),
+      )
+    } else if (edge.includes('n')) {
+      const bottom = rect.y + rect.height
+      height = clamp(
+        rect.height - dy,
+        minHeight,
+        Math.max(minHeight, Math.min(maxHeight, bottom)),
+      )
+      y = bottom - height
+    }
+
+    const next = { x, y, width, height }
+    resize.latest = next
+    onResize?.(win.id, next)
   }
 
   const endResize = () => {
+    const resize = resizeRef.current
     resizeRef.current = null
+    if (resize?.moved) onCommitRect?.(win.id, resize.latest, { fill: true })
   }
 
   const className = [
@@ -134,8 +254,8 @@ export default function Window({
         className="window__titlebar"
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
+        onPointerUp={() => finishDrag(true)}
+        onPointerCancel={() => finishDrag(false)}
         onDoubleClick={(event) => {
           if (fromWindowButtons(event)) return
           if (!win.dialog) onToggleMaximize?.(win.id)
@@ -185,15 +305,21 @@ export default function Window({
         {children}
       </div>
 
-      {!win.dialog && !win.maximized && !compact && (
-        <div
-          className="window__grip"
-          aria-hidden="true"
-          onPointerDown={startResize}
-          onPointerMove={moveResize}
-          onPointerUp={endResize}
-          onPointerCancel={endResize}
-        />
+      {!win.dialog && !win.maximized && !win.snap && !compact && (
+        <>
+          {HANDLES.map((edge) => (
+            <div
+              key={edge}
+              className={`window__handle window__handle--${edge}`}
+              data-edge={edge}
+              aria-hidden="true"
+              onPointerDown={(event) => startResize(event, edge)}
+              onPointerMove={moveResize}
+              onPointerUp={endResize}
+              onPointerCancel={endResize}
+            />
+          ))}
+        </>
       )}
     </section>
   )

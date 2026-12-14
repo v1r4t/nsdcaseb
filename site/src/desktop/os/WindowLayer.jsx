@@ -1,9 +1,34 @@
+import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apps } from './apps'
 import MessageBox from './MessageBox'
 import Window from './Window'
-import { useWindows } from './WindowManager'
+import { snapRect, TASKBAR, useWindows } from './WindowManager'
 import { useWindowActions } from './useWindowActions'
+
+// Rendered at desktop level so it sits behind every window: a translucent 98
+// fill with a bright border, removed the moment the drag ends or cancels.
+// The rect comes from the same helper the drop uses, including app minima.
+function SnapPreview({ preview }) {
+  const rect = snapRect(
+    preview.zone,
+    {
+      width: typeof window === 'undefined' ? 0 : window.innerWidth,
+      height: typeof window === 'undefined' ? 0 : window.innerHeight - TASKBAR,
+    },
+    { minWidth: preview.minWidth, minHeight: preview.minHeight },
+  )
+  if (!rect) return null
+
+  return (
+    <div
+      className="snap-preview"
+      data-snap-zone={preview.zone}
+      aria-hidden="true"
+      style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
+    />
+  )
+}
 
 export default function WindowLayer() {
   const {
@@ -14,13 +39,26 @@ export default function WindowLayer() {
     focusWindow,
     toggleMaximize,
     moveWindow,
-    resizeWindow,
+    setWindowRect,
+    commitWindowRect,
+    snapWindow,
+    restoreWindowRect,
     alertUser,
     closeMessage,
   } = useWindows()
+  const [snapPreview, setSnapPreview] = useState(null)
   const { focusAndSync, closeAndSync, minimizeAndSync } = useWindowActions()
   const navigate = useNavigate()
   const modalOpen = messages.length > 0
+
+  // The preview is owned by the window that started the drag: an unrelated
+  // window unmounting must not clear someone else's active preview.
+  const updateSnapPreview = useCallback((ownerId, preview) => {
+    setSnapPreview((current) => {
+      if (!preview) return current?.ownerId === ownerId ? null : current
+      return { ...preview, ownerId }
+    })
+  }, [])
 
   const handleMenu = (id, action, item) => {
     if (action === 'close') {
@@ -64,6 +102,8 @@ export default function WindowLayer() {
 
   return (
     <>
+      {snapPreview ? <SnapPreview preview={snapPreview} /> : null}
+
       {windows
         .filter((win) => !win.minimized)
         .map((win) => {
@@ -85,7 +125,11 @@ export default function WindowLayer() {
                 toggleMaximize(id)
               }}
               onMove={moveWindow}
-              onResize={resizeWindow}
+              onResize={setWindowRect}
+              onCommitRect={commitWindowRect}
+              onSnap={snapWindow}
+              onRestoreRect={restoreWindowRect}
+              onSnapPreview={(preview) => updateSnapPreview(win.id, preview)}
               onMenuAction={handleMenu}
             >
               {App ? (

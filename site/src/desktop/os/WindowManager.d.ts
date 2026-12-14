@@ -1,5 +1,50 @@
 import type { ReactNode } from 'react';
 
+export const MIN_WIDTH: number;
+export const MIN_HEIGHT: number;
+export const TASKBAR: number;
+export const SNAP_THRESHOLD: number;
+
+export type SnapZone =
+  | 'left'
+  | 'right'
+  | 'top'
+  | 'top-left'
+  | 'top-right'
+  | 'bottom-left'
+  | 'bottom-right';
+
+export type PersistedSnapZone = Exclude<SnapZone, 'top'>;
+
+export interface WorkArea {
+  width: number;
+  height: number;
+}
+
+export interface SnapMinima {
+  minWidth?: number;
+  minHeight?: number;
+}
+
+export function snapRect(
+  zone: SnapZone,
+  area: WorkArea,
+  minima?: SnapMinima,
+): WindowRect | null;
+
+export function snapZoneAt(
+  x: number,
+  y: number,
+  area: WorkArea & { threshold?: number },
+): SnapZone | null;
+
+export interface WindowRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface WindowRecord {
   id: string;
   appKey: string;
@@ -14,6 +59,8 @@ export interface WindowRecord {
   minimized: boolean;
   maximized: boolean;
   dialog: boolean;
+  prevRect?: WindowRect | null;
+  snap?: SnapZone | null;
   params?: unknown;
 }
 
@@ -51,7 +98,14 @@ export interface WindowsApi {
   restoreWindow: (id: string) => void;
   toggleMaximize: (id: string) => void;
   moveWindow: (id: string, x: number, y: number) => void;
-  resizeWindow: (id: string, width: number, height: number) => void;
+  setWindowRect: (id: string, rect: WindowRect) => void;
+  commitWindowRect: (
+    id: string,
+    rect?: WindowRect,
+    options?: { fill?: boolean; snap?: PersistedSnapZone | null },
+  ) => void;
+  snapWindow: (id: string, zone: SnapZone) => boolean;
+  restoreWindowRect: (id: string) => boolean;
   alertUser: (options?: AlertOptions) => string;
   closeMessage: (id: string) => void;
 }

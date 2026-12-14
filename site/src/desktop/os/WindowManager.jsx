@@ -10,7 +10,13 @@ import {
 import { useMediaQuery } from './useMediaQuery'
 
 const WindowManagerContext = createContext(null)
-const TASKBAR = 30
+export const TASKBAR = 30
+const STORAGE_KEY = 'nsdc.windowRects.v1'
+export const MIN_WIDTH = 300
+export const MIN_HEIGHT = 180
+// A title-bar drag within this many pixels of a viewport edge (or corner) is a
+// snap candidate. It matches the Win10 threshold and is forgiving on touchpads.
+export const SNAP_THRESHOLD = 12
 let counter = 0
 const nextId = () => {
   counter += 1
@@ -21,6 +27,187 @@ const nextId = () => {
 }
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max)
+
+const isRect = (value) =>
+  Boolean(value) &&
+  typeof value === 'object' &&
+  ['x', 'y', 'width', 'height'].every((key) => Number.isFinite(value[key]))
+
+const readSavedRects = () => {
+  if (typeof window === 'undefined') return {}
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}')
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+const writeSavedRects = (rects) => {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(rects))
+  } catch {
+    // Remembering geometry is optional; private mode and quota errors are fine.
+  }
+}
+
+const clampRect = (rect, app, { keepInView = false, fill = false } = {}) => {
+  const viewportWidth = typeof window === 'undefined' ? 1024 : window.innerWidth
+  const viewportHeight = (typeof window === 'undefined' ? 768 : window.innerHeight) - TASKBAR
+  const minWidth = app?.minWidth ?? MIN_WIDTH
+  const minHeight = app?.minHeight ?? MIN_HEIGHT
+  // Normal windows keep a 16px breathing room from the far edges. Snap zones
+  // are meant to sit flush, so they opt into the full work area.
+  const widthSlack = fill ? 0 : 16
+  const heightSlack = fill ? 0 : 16
+  const width = clamp(
+    rect.width,
+    minWidth,
+    Math.max(minWidth, viewportWidth - widthSlack),
+  )
+  const height = clamp(
+    rect.height,
+    minHeight,
+    Math.max(minHeight, viewportHeight - heightSlack),
+  )
+  // The left/top edges may sit flush with the viewport; the right edge keeps
+  // 96px of title bar reachable so a mostly off-screen window can be recovered.
+  const minX = keepInView ? 8 : 0
+  const maxX = keepInView
+    ? Math.max(8, viewportWidth - width - 8)
+    : Math.max(minX, viewportWidth - 96)
+  const minY = keepInView ? 8 : 0
+  const maxY = keepInView
+    ? Math.max(8, viewportHeight - height - 8)
+    : Math.max(minY, viewportHeight - 24)
+
+  return {
+    x: clamp(rect.x, minX, maxX),
+    y: clamp(rect.y, minY, maxY),
+    width,
+    height,
+  }
+}
+
+// Snap geometry is pure so it can be tested without a DOM or a rendered window.
+// `area` is the work area: the viewport minus the taskbar. The third argument
+// carries the app minima; quarters/halves are raised to them and right/bottom
+// zones are then anchored to the far edge so the preview and the drop agree.
+// `top` returns the full work area because dropping there uses maximize, and
+// restore is handled by restoreWindowRect() rather than by rect math.
+export function snapRect(
+  zone,
+  { width, height } = {},
+  { minWidth = MIN_WIDTH, minHeight = MIN_HEIGHT } = {},
+) {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return null
+  }
+
+  const minW = Number.isFinite(minWidth) ? minWidth : MIN_WIDTH
+  const minH = Number.isFinite(minHeight) ? minHeight : MIN_HEIGHT
+  const halfWidth = Math.min(width, Math.max(Math.round(width / 2), minW))
+  const halfHeight = Math.min(height, Math.max(Math.round(height / 2), minH))
+
+  switch (zone) {
+    case 'left':
+      return { x: 0, y: 0, width: halfWidth, height }
+    case 'right':
+      return { x: width - halfWidth, y: 0, width: halfWidth, height }
+    case 'top':
+      return { x: 0, y: 0, width, height }
+    case 'top-left':
+      return { x: 0, y: 0, width: halfWidth, height: halfHeight }
+    case 'top-right':
+      return { x: width - halfWidth, y: 0, width: halfWidth, height: halfHeight }
+    case 'bottom-left':
+      return { x: 0, y: height - halfHeight, width: halfWidth, height: halfHeight }
+    case 'bottom-right':
+      return {
+        x: width - halfWidth,
+        y: height - halfHeight,
+        width: halfWidth,
+        height: halfHeight,
+      }
+    default:
+      return null
+  }
+}
+
+const PERSISTED_SNAP_ZONES = [
+  'left',
+  'right',
+  'top-left',
+  'top-right',
+  'bottom-left',
+  'bottom-right',
+]
+
+const isSnapZone = (zone) =>
+  typeof zone === 'string' && PERSISTED_SNAP_ZONES.includes(zone)
+
+// Restore targets (prevRect) may predate a viewport shrink. Fit them fully
+// inside the current work area instead of trusting the old coordinates.
+const fitRectToWorkArea = (rect, area, app) => {
+  const minWidth = app?.minWidth ?? MIN_WIDTH
+  const minHeight = app?.minHeight ?? MIN_HEIGHT
+  const width = Math.min(area.width, Math.max(rect.width, minWidth))
+  const height = Math.min(area.height, Math.max(rect.height, minHeight))
+  return {
+    x: clamp(rect.x, 0, Math.max(0, area.width - width)),
+    y: clamp(rect.y, 0, Math.max(0, area.height - height)),
+    width,
+    height,
+  }
+}
+
+// The centered app-default rect used when a snapped window is reopened without
+// a stored pre-snap rect, and as the defensive restore fallback.
+const defaultWindowRect = (app, area) => {
+  const minWidth = app?.minWidth ?? MIN_WIDTH
+  const minHeight = app?.minHeight ?? MIN_HEIGHT
+  const width = Math.min(
+    area.width,
+    Math.max(minWidth, Math.min(app?.width ?? 480, Math.max(280, area.width - 24))),
+  )
+  const height = Math.min(
+    area.height,
+    Math.max(minHeight, Math.min(app?.height ?? 340, Math.max(180, area.height - 24))),
+  )
+  return {
+    x: Math.max(0, Math.round((area.width - width) / 2)),
+    y: Math.max(0, Math.round((area.height - height) / 2)),
+    width,
+    height,
+  }
+}
+
+// Corners win over edges so a pointer in the top-left 12x12 square is a quarter,
+// not a half. The bottom edge on its own is not a snap zone, which keeps the
+// taskbar from turning every drag near it into a snap.
+export function snapZoneAt(x, y, { width, height, threshold = SNAP_THRESHOLD } = {}) {
+  if (![x, y, width, height, threshold].every(Number.isFinite)) return null
+
+  const nearLeft = x <= threshold
+  const nearRight = x >= width - threshold
+  const nearTop = y <= threshold
+  const nearBottom = y >= height - threshold
+
+  if (nearTop && nearLeft) return 'top-left'
+  if (nearTop && nearRight) return 'top-right'
+  if (nearBottom && nearLeft) return 'bottom-left'
+  if (nearBottom && nearRight) return 'bottom-right'
+  if (nearLeft) return 'left'
+  if (nearRight) return 'right'
+  if (nearTop) return 'top'
+  return null
+}
+
+const currentWorkArea = () => ({
+  width: typeof window === 'undefined' ? 1024 : window.innerWidth,
+  height: (typeof window === 'undefined' ? 768 : window.innerHeight) - TASKBAR,
+})
 
 export function WindowManagerProvider({ apps, children }) {
   const [windows, setWindows] = useState([])
@@ -109,22 +296,45 @@ export function WindowManagerProvider({ apps, children }) {
 
       const vw = typeof window !== 'undefined' ? window.innerWidth : 1024
       const vh = typeof window !== 'undefined' ? window.innerHeight : 768
-      const width = Math.min(app.width ?? 480, Math.max(280, vw - 24))
-      const height = Math.min(app.height ?? 340, Math.max(180, vh - TASKBAR - 24))
+      const workArea = { width: vw, height: vh - TASKBAR }
       const count = windowsRef.current.length
+      const hasPosition = Number.isFinite(options.x) && Number.isFinite(options.y)
+      const savedValue = readSavedRects()[appKey]
+      const saved = !app.dialog && isRect(savedValue) ? savedValue : null
+      // A persisted snap zone wins over the saved pixels: recompute it for the
+      // current viewport and app minima. Maximize is never persisted.
+      const savedZone = saved && isSnapZone(saved.snap) ? saved.snap : null
+      const snappedRect = savedZone ? snapRect(savedZone, workArea, app) : null
+      const savedSnap = snappedRect ? savedZone : null
+
+      const width =
+        snappedRect?.width ?? saved?.width ?? Math.min(app.width ?? 480, Math.max(280, vw - 24))
+      const height =
+        snappedRect?.height ??
+        saved?.height ??
+        Math.min(app.height ?? 340, Math.max(180, vh - TASKBAR - 24))
 
       let x
       let y
-      if (Number.isFinite(options.x) && Number.isFinite(options.y)) {
-        x = clamp(options.x, 8, Math.max(8, vw - width - 8))
-        y = clamp(options.y, 8, Math.max(8, vh - TASKBAR - height - 8))
+      if (snappedRect) {
+        x = snappedRect.x
+        y = snappedRect.y
+      } else if (saved) {
+        x = saved.x
+        y = saved.y
+      } else if (hasPosition) {
+        x = options.x
+        y = options.y
       } else if (app.dialog) {
         x = Math.max(8, Math.round((vw - width) / 2))
         y = Math.max(8, Math.round((vh - TASKBAR - height) / 2))
       } else {
-        x = clamp(116 + count * 26, 8, Math.max(8, vw - width - 8))
-        y = clamp(40 + count * 24, 8, Math.max(8, vh - TASKBAR - height - 8))
+        x = 116 + count * 26
+        y = 40 + count * 24
       }
+      // A snapped rect is already min-sized and flush; the keepInView inset
+      // would shrink it by 16px and break the round trip.
+      const rect = snappedRect ?? clampRect({ x, y, width, height }, app, { keepInView: true })
 
       openKeysRef.current.add(appKey)
       const record = {
@@ -133,15 +343,18 @@ export function WindowManagerProvider({ apps, children }) {
         title: app.title,
         icon: app.icon,
         route: app.route ?? null,
-        x,
-        y,
-        width,
-        height,
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
         z: ++zRef.current,
         minimized: false,
         maximized: false,
         dialog: Boolean(app.dialog),
-        prevRect: null,
+        // Persisted snaps have no pre-snap rect; dragging away falls back to
+        // the app default size, centered in the current work area.
+        prevRect: savedSnap ? defaultWindowRect(app, workArea) : null,
+        snap: savedSnap,
         params: options.params ?? null,
       }
 
@@ -179,44 +392,252 @@ export function WindowManagerProvider({ apps, children }) {
     [focusWindow],
   )
 
-  const toggleMaximize = useCallback((id) => {
-    setWindows((current) =>
-      current.map((item) => {
-        if (item.id !== id) return item
-        if (item.maximized) {
+  const toggleMaximize = useCallback(
+    (id) => {
+      setWindows((current) =>
+        current.map((item) => {
+          if (item.id !== id) return item
+          if (item.maximized) {
+            // The viewport may have shrunk since maximize; fit the restore
+            // rect into today's work area instead of trusting old pixels.
+            const area = currentWorkArea()
+            const restored = fitRectToWorkArea(
+              item.prevRect ?? {
+                x: item.x,
+                y: item.y,
+                width: item.width,
+                height: item.height,
+              },
+              area,
+              apps[item.appKey],
+            )
+            return {
+              ...item,
+              ...restored,
+              maximized: false,
+              prevRect: null,
+              snap: null,
+            }
+          }
           return {
             ...item,
-            maximized: false,
-            ...item.prevRect,
-            prevRect: null,
+            maximized: true,
+            snap: null,
+            prevRect: { x: item.x, y: item.y, width: item.width, height: item.height },
           }
-        }
-        return {
-          ...item,
-          maximized: true,
-          prevRect: { x: item.x, y: item.y, width: item.width, height: item.height },
-        }
-      }),
-    )
-  }, [])
+        }),
+      )
+    },
+    [apps],
+  )
 
-  const moveWindow = useCallback((id, x, y) => {
-    setWindows((current) =>
-      current.map((item) => (item.id === id ? { ...item, x, y } : item)),
-    )
-  }, [])
+  const moveWindow = useCallback(
+    (id, x, y) => {
+      setWindows((current) =>
+        current.map((item) => {
+          if (item.id !== id) return item
+          // Moving must never resize. `fill` keeps a full-height snapped
+          // window at the work-area height while its title bar moves.
+          const rect = clampRect({ ...item, x, y }, apps[item.appKey], { fill: true })
+          return { ...item, x: rect.x, y: rect.y }
+        }),
+      )
+    },
+    [apps],
+  )
 
-  const resizeWindow = useCallback((id, width, height) => {
-    setWindows((current) =>
-      current.map((item) => (item.id === id ? { ...item, width, height } : item)),
-    )
-  }, [])
+  const setWindowRect = useCallback(
+    (id, rect) => {
+      if (!isRect(rect)) return
+      setWindows((current) =>
+        current.map((item) =>
+          item.id === id ? { ...item, ...clampRect(rect, apps[item.appKey]) } : item,
+        ),
+      )
+    },
+    [apps],
+  )
+
+  const commitWindowRect = useCallback(
+    (id, rect, options = {}) => {
+      const target = windowsRef.current.find((item) => item.id === id)
+      if (!target || target.dialog) return
+      const next = clampRect(isRect(rect) ? rect : target, apps[target.appKey], {
+        fill: options.fill,
+      })
+      const saved = readSavedRects()
+      saved[target.appKey] = {
+        x: Math.round(next.x),
+        y: Math.round(next.y),
+        width: Math.round(next.width),
+        height: Math.round(next.height),
+        // Persist the zone so a reopen can re-apply the shared helper to the
+        // current viewport instead of trusting half-of-an-old-screen pixels.
+        snap: options.snap === undefined ? (target.snap ?? null) : options.snap,
+      }
+      writeSavedRects(saved)
+    },
+    [apps],
+  )
+
+  const snapWindow = useCallback(
+    (id, zone) => {
+      const target = windowsRef.current.find((item) => item.id === id)
+      // Dialogs keep their centered geometry; compact windows fill the screen.
+      if (!target || target.dialog || compact) return false
+
+      if (zone === 'top') {
+        // The top edge reuses maximize so the restore button and prevRect keep
+        // working. Maximized geometry is never written to storage.
+        if (target.maximized) return false
+        setWindows((current) =>
+          current.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  maximized: true,
+                  snap: null,
+                  prevRect: {
+                    x: item.x,
+                    y: item.y,
+                    width: item.width,
+                    height: item.height,
+                  },
+                }
+              : item,
+          ),
+        )
+        return true
+      }
+
+      // One helper feeds both the live preview and this drop.
+      const rect = snapRect(zone, currentWorkArea(), apps[target.appKey])
+      if (!rect) return false
+      if (
+        !target.maximized &&
+        target.snap === zone &&
+        target.x === rect.x &&
+        target.y === rect.y &&
+        target.width === rect.width &&
+        target.height === rect.height
+      ) {
+        return false
+      }
+
+      // Keep the rect from before the window first snapped, and keep the
+      // pre-maximize rect when a maximized window is snapped sideways.
+      const currentRect = {
+        x: target.x,
+        y: target.y,
+        width: target.width,
+        height: target.height,
+      }
+      const restoreTo =
+        (target.snap || target.maximized) && target.prevRect ? target.prevRect : currentRect
+
+      setWindows((current) =>
+        current.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                ...rect,
+                maximized: false,
+                snap: zone,
+                prevRect: restoreTo,
+              }
+            : item,
+        ),
+      )
+      // A snap is a geometry change like a resize, so remember it. Maximize is
+      // deliberately not committed above.
+      commitWindowRect(id, rect, { fill: true, snap: zone })
+      return true
+    },
+    [apps, commitWindowRect, compact],
+  )
+
+  // Puts a snapped or maximized window back at the rect saved before that
+  // state. Distinct from restoreWindow(), which un-minimizes.
+  const restoreWindowRect = useCallback(
+    (id) => {
+      const target = windowsRef.current.find((item) => item.id === id)
+      if (!target || target.dialog) return false
+      if (!target.maximized && !target.snap && !target.prevRect) return false
+
+      const area = currentWorkArea()
+      const app = apps[target.appKey]
+      const fallback = defaultWindowRect(app, area)
+      // Fit the old rect inside today's work area before it touches state or
+      // storage, so a smaller viewport cannot restore a window off-screen.
+      const restored = fitRectToWorkArea(target.prevRect ?? fallback, area, app)
+
+      setWindows((current) =>
+        current.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                ...restored,
+                maximized: false,
+                snap: null,
+                prevRect: null,
+              }
+            : item,
+        ),
+      )
+      commitWindowRect(id, restored, { fill: true, snap: null })
+      return true
+    },
+    [apps, commitWindowRect],
+  )
 
   const activeId = useMemo(() => {
     const visible = windows.filter((item) => !item.minimized)
     if (visible.length === 0) return null
     return visible.reduce((top, item) => (item.z > top.z ? item : top)).id
   }, [windows])
+
+  // Keyboard snap shortcuts, handled at desktop level so every app inherits
+  // them: Ctrl+Alt+Left/Right/Up snaps the active window, Ctrl+Alt+Down restores
+  // it. There is intentionally no visible hint; the roadmap documents them.
+  // Text fields keep their caret/selection shortcuts, and modal messages win.
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+
+    const zoneByKey = {
+      ArrowLeft: 'left',
+      ArrowRight: 'right',
+      ArrowUp: 'top',
+      ArrowDown: 'restore',
+    }
+
+    const onKeyDown = (event) => {
+      const zone = zoneByKey[event.key]
+      if (!zone || !event.ctrlKey || !event.altKey || event.metaKey || event.shiftKey) return
+      if (compact || messages.length > 0) return
+      // MessageBox (including the Shut Down confirmation) lives outside the
+      // messages array, so treat any modal dialog as owning the keyboard.
+      if (document.querySelector('[aria-modal="true"]')) return
+
+      const target = event.target
+      if (
+        target instanceof Element &&
+        target.closest('input, textarea, select, [contenteditable]')
+      ) {
+        return
+      }
+
+      const active = windowsRef.current.find((item) => item.id === activeId)
+      if (!active || active.dialog || active.minimized) return
+
+      // Only swallow the key when the window actually changes state.
+      const changed =
+        zone === 'restore' ? restoreWindowRect(active.id) : snapWindow(active.id, zone)
+      if (changed) event.preventDefault()
+    }
+
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [activeId, compact, messages.length, restoreWindowRect, snapWindow])
 
   const value = useMemo(
     () => ({
@@ -232,7 +653,10 @@ export function WindowManagerProvider({ apps, children }) {
       restoreWindow,
       toggleMaximize,
       moveWindow,
-      resizeWindow,
+      setWindowRect,
+      commitWindowRect,
+      snapWindow,
+      restoreWindowRect,
       alertUser,
       closeMessage,
     }),
@@ -249,7 +673,10 @@ export function WindowManagerProvider({ apps, children }) {
       restoreWindow,
       toggleMaximize,
       moveWindow,
-      resizeWindow,
+      setWindowRect,
+      commitWindowRect,
+      snapWindow,
+      restoreWindowRect,
       alertUser,
       closeMessage,
     ],
