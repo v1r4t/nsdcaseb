@@ -15,11 +15,25 @@ Production cutover (moving the apex/`www` domains from the teaser to
 [`docs/production-cutover.md`](docs/production-cutover.md). Until that flip, the
 apex intentionally still serves the teaser.
 
+## Front end: NSDC 96
+
+The full club site is a Windows 95/98 desktop: boot screen, Bliss wallpaper,
+desktop icons, stacked windows, taskbar, Start menu and shutdown. Every section
+is a window backed by the real API — events and registration, archive, projects,
+recruitment, accounts and the hidden `/admin` door.
+
+The desktop lives in `site/src/desktop/` (plain 98 CSS, no Tailwind). The admin
+console is the one bridged screen: `/admin` unlocks the 98 Control Panel, which
+frames the complete existing console at `/admin-console.html` so no admin action
+is lost while the tabs are ported. The design and decisions are in
+[`docs/superpowers/specs/2026-12-14-nsdc-96-real-site-design.md`](docs/superpowers/specs/2026-12-14-nsdc-96-real-site-design.md).
+
 ## Stack
 
-- Vite 6 + React 19 + TypeScript (strict)
-- Tailwind CSS 3, ink-on-paper design system (`design/README.md`)
-- Three.js teaser globe; GSAP-driven room scene and motion on the preview site
+- Vite + React 19 + TypeScript (strict)
+- NSDC 96 desktop: plain CSS, pixel icons, real windows (`site/src/desktop/`)
+- Ink-on-paper design kit remains for the admin console bridge (`design/README.md`)
+- Three.js teaser globe; GSAP-driven teaser motion
 - Cloudflare Workers + D1 (SQLite) + KV
 - Supabase Storage for event posters and gallery photos
 - Resend for outbound email (queued through an outbox + cron sweep)
@@ -116,15 +130,20 @@ Never commit secret values. `wrangler secret list -c <config>` shows names only.
 Public:
 
 ```text
-/                     landing
+/                     desktop (Welcome.txt + "You got mail")
+/about                About.txt
+/team                 Team address book
+/achievements         Achievements explorer
 /registrations        event index (featured next event, upcoming, archive by year)
 /registrations/:id    event detail + registration flow
 /recruit              recruitment application + status lookup
-/archive              photo/event archive grid (lightbox)
+/archive              photo/event archive grid + picture viewer
 /media                → 301 → /archive (merged)
 /projects             project index (featured, filters)
 /projects/:id         project detail
 /login /register /verify-* /reset-password
+/admin                hidden 404 door → 98 Control Panel
+/admin-console.html   complete admin console document (framed by /admin)
 ```
 
 `/admin` is deliberately a **404** until the middle `0` of the `404` is clicked,
