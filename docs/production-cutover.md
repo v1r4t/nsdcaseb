@@ -6,13 +6,14 @@ resources were created and the site worker deployed to workers.dev on
 2026-10-25 — see §0.5. Apex/`www` are **still on the teaser**; the domain flip
 has not run. Numbers for the "before" state live in `docs/baseline.md`.
 
-The site being cut over is the **ink-on-paper** build on
-`preview.nsdcaseb.xyz` (paper `#F2EEE3`, ink `#111110`, seal `#B33C1B`).
-`docs/baseline.md` (2026-10-31) is the visual and performance reference;
-post-cutover acceptance compares production to **that preview**, not to the
-older dark editorial design. Deployment is human-run: CI has a manual-only
-`deploy-staging` job and no production path (`docs/runbook.md` → Deploy,
-Backups, Monitoring).
+The site being cut over is the **NSDC** Windows 98 desktop on
+`preview.nsdcaseb.xyz` (boot screen, 98 logon, Bliss wallpaper, windows,
+taskbar, Start menu; `/admin` opens the Control Panel that frames
+`/admin-console.html`). `docs/baseline.md` keeps the 2026-10-31 ink-on-paper
+measurements as history; post-cutover acceptance compares production to the
+**current preview**, not to that retired build or the older dark editorial
+design. Deployment is human-run: CI has a manual-only `deploy-staging` job and
+no production path (`docs/runbook.md` → Deploy, Backups, Monitoring).
 
 ### 0.5 Production resources created 2026-10-25 (pre-flip)
 
@@ -61,7 +62,7 @@ D1, and the apex/`www` custom domains.
 | Surface | Worker | Config | Content |
 | --- | --- | --- | --- |
 | `nsdcaseb.xyz`, `www.nsdcaseb.xyz` | **`nsdcaseb`** (teaser) | `wrangler.jsonc`, `worker/index.ts`, `dist/` | coming-soon + `/api/notify` |
-| `preview.nsdcaseb.xyz` | **`nsdcaseb-staging`** | `wrangler.staging.jsonc`, `worker/staging.ts`, `dist-site/` | full ink-on-paper site |
+| `preview.nsdcaseb.xyz` | **`nsdcaseb-staging`** | `wrangler.staging.jsonc`, `worker/staging.ts`, `dist-site/` | full NSDC desktop |
 | production site | **`nsdcaseb-site`** | `wrangler.production.jsonc` | full site, deployed to workers.dev only; apex not attached |
 
 `wrangler.production.jsonc` is committed and points at `nsdc-auth-prod` and the
@@ -487,8 +488,8 @@ State as of 2026-10-31; verify each before flipping, even the checked ones.
       the flip
 - [ ] fresh D1 export **and** Storage manifest taken (§2.8)
 - [ ] CI `quality`, `audit` + `e2e` green on the exact commit
-- [ ] production build matches the ink-on-paper preview (`docs/baseline.md`,
-      2026-10-31), not an older dark-theme build
+- [ ] production build matches the current NSDC preview, not the retired
+      ink-on-paper or dark-theme builds
 
 ---
 
@@ -578,12 +579,12 @@ All of these are **post-flip** expectations. `curl.exe` on PowerShell, bare
 minutes. Every command is read-only except the two marked **[writes]** (notify
 and registration); use data you intend to keep.
 
-The reusable version of this list — automated CI smoke, ink-on-paper visual
-checks, admin/email/cron checks and the monitoring follow-up — lives in
+The reusable version of this list — automated CI smoke, NSDC visual checks,
+admin/email/cron checks and the monitoring follow-up — lives in
 `docs/runbook.md` → “Post-deploy smoke checklist”. §4 below is the
 cutover-specific delta; in particular, the visual acceptance target is the
-**ink-on-paper** preview (`docs/baseline.md`, 2026-10-31), not the old dark
-editorial design.
+**current NSDC preview**, not the retired ink-on-paper or dark editorial
+design.
 
 ### 4.1 Shell, headers, routing
 
@@ -600,7 +601,7 @@ curl -sSI "$BASE/" | tr -d '\r' | grep -iE \
 # referrer-policy: strict-origin-when-cross-origin
 
 for p in / /login /register /verify-pending /reset-password /registrations \
-         /recruit /archive /projects; do
+         /recruit /archive /projects /about /team /achievements; do
   printf '%-18s %s\n' "$p" "$(curl -sS -o /dev/null -w '%{http_code}' "$BASE$p")"
 done
 # every line 200
@@ -621,7 +622,7 @@ default metadata; the client renders its own 404. Do not assert 404 there.
 ### 4.2 Canonical / OG / sitemap
 
 ```bash
-for p in /registrations /recruit /projects /archive; do
+for p in /registrations /recruit /projects /archive /about /team /achievements; do
   echo "$p"
   curl -sS "$BASE$p" | grep -oE '(rel="canonical" href="[^"]*"|property="og:url" content="[^"]*")'
 done
@@ -708,8 +709,10 @@ curl -sS -o /dev/null -w '%{http_code}\n' -b "nsdc_session=$OB_COOKIE" "$BASE/ap
 ```
 
 - [ ] `/admin` while locked → camouflage 404, no admin nav.
-- [ ] Unlock with the zero-button + `ADMIN_ENTRY_CODE` → tabs render in place
-      (URL stays `/admin`); reload re-locks; a member session gets `403`.
+- [ ] Click the middle zero → the 98 Control Panel opens and frames
+      `/admin-console.html`; tabs render in place (URL stays `/admin`); reload
+      re-locks; a member session gets `403`. The `ob` logon requires
+      `ADMIN_ENTRY_CODE`.
 - [ ] Roster shows registrations; CSV download works.
 - [ ] Recruitment row visible; Select/Reject writes `decided_at`, queues the
       decision email; `/api/admin/recruitment.csv?status=...` downloads.
@@ -876,12 +879,11 @@ npx -y lighthouse@latest https://nsdcaseb.xyz/registrations --preset=desktop \
 Acceptance vs the pre-cutover measurement recorded in `docs/baseline.md`:
 
 - No route regresses below the recorded pre-cutover build on the same hardware.
-- **Visual parity with `preview.nsdcaseb.xyz`:** paper `#F2EEE3` ground, ink
-  `#111110` type, kit header/footer, seal accent ≈10% of a viewport, no
-  cream-on-cream admin tables, StoryStages 01/02/03 with the typed record panel
-  (no globe or canvas), and reduced motion serving a static stack. A production page that
-  looks like the old dark editorial site means the wrong build shipped — stop
-  and redeploy.
+- **Visual parity with `preview.nsdcaseb.xyz`:** boot screen, 98 logon, Bliss
+  desktop with icons, taskbar clock and Start menu, working windows, and
+  `/admin` opening the Control Panel that frames `/admin-console.html`. A
+  production page that looks like the retired ink-on-paper or dark editorial
+  site means the wrong build shipped — stop and redeploy.
 - **SEO should be 1.00 on every route.** The staging 0.92 measured before
   `worker/meta.ts` rewrote the shell's hard-coded `preview.` canonical is
   retired history (`docs/baseline.md`). A sub-1.00 SEO score on production means

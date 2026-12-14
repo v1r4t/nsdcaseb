@@ -51,7 +51,7 @@ function MenuRow({ label, icon, submenu, open, onHover, onToggle, onClick, disab
   )
 }
 
-export default function StartMenu({ onClose, onLaunch, onShutdown, onMessage }) {
+export default function StartMenu({ onClose, onLaunch, onShutdown, onLogoff, onMessage }) {
   const [openSub, setOpenSub] = useState(null)
   const rootRef = useRef(null)
   const { user, logout } = useAuth()
@@ -134,7 +134,7 @@ export default function StartMenu({ onClose, onLaunch, onShutdown, onMessage }) 
   return (
     <div className="start-menu" id="start-menu" role="menu" aria-label="Start menu" ref={rootRef}>
       <div className="start-menu__banner" aria-hidden="true">
-        NSDC 96
+        NSDC
       </div>
       <div className="start-menu__body">
         {user && (
@@ -142,7 +142,21 @@ export default function StartMenu({ onClose, onLaunch, onShutdown, onMessage }) 
             <span>
               Signed in as <strong>{user.name}</strong>
             </span>
-            <button type="button" className="start-menu__logoff" onClick={() => choose(logout)}>
+            <button
+              type="button"
+              className="start-menu__logoff"
+              onClick={() =>
+                choose(async () => {
+                  try {
+                    await logout()
+                  } catch {
+                    // logout() clears the local session even when the API call
+                    // fails, so returning to logon is still correct.
+                  }
+                  onLogoff?.()
+                })
+              }
+            >
               Log off
             </button>
           </div>
@@ -190,7 +204,7 @@ export default function StartMenu({ onClose, onLaunch, onShutdown, onMessage }) 
             choose(() =>
               onMessage?.(
                 'Help',
-                'NSDC 96 — open a desktop icon to launch it. Start > Shut Down powers off.',
+                'NSDC — open a desktop icon to launch it. Start > Shut Down powers off.',
               ),
             )
           }

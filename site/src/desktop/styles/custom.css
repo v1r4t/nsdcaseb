@@ -174,6 +174,40 @@
   font-size: 11px;
 }
 
+.event__related {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid #a0a0a0;
+}
+
+.event__related h2 {
+  margin-bottom: 6px;
+  color: #000080;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.event__related ul {
+  display: grid;
+  gap: 4px;
+}
+
+.event__related-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+
+.event__related-item span:last-child {
+  color: #404040;
+  font-size: 11px;
+}
+
 .project__summary {
   margin: 0 0 10px;
   font-size: 13px;

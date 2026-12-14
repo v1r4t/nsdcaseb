@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       deploy_staging:
-        description: 'Deploy the ink-on-paper site to staging (preview.nsdcaseb.xyz) after quality + e2e pass'
+        description: 'Deploy the NSDC desktop site to staging (preview.nsdcaseb.xyz) after quality + e2e pass'
         type: boolean
         default: false
       reason:
@@ -219,9 +219,9 @@ jobs:
         run: npx wrangler deploy -c wrangler.staging.jsonc
 
       # Post-deploy smoke: shell, headers, routing, canonical/sitemap, data
-      # APIs and the Supabase CSP origin. The ink-on-paper checks that need eyes
-      # (paper ground, no cream-on-cream, lazy landing scene) are in the manual
-      # checklist in docs/runbook.md.
+      # APIs and the Supabase CSP origin. The NSDC checks that need eyes
+      # (boot/logon, desktop, windows, taskbar) are in the manual checklist in
+      # docs/runbook.md.
       - name: Smoke test staging
         run: |
           set -uo pipefail
@@ -301,9 +301,9 @@ jobs:
             echo "- Reason: $DEPLOY_REASON"
             echo "- D1 backup artifact: \`d1-backup-staging-${{ github.run_number }}\` (14 days)"
             echo ''
-            echo 'Manual ink-on-paper checks still due: paper ground `#F2EEE3`, readable'
-            echo 'header/footer, landing scene static-first and lazy (no heavy'
-            echo 'chunk under reduced motion), no cream-on-cream admin tables. See'
+            echo 'Manual NSDC checks still due: boot screen, 98 logon, Bliss'
+            echo 'desktop, window chrome and taskbar, Start menu, and `/admin`'
+            echo 'opening the Control Panel that frames `/admin-console.html`. See'
             echo '`docs/runbook.md` “Post-deploy smoke checklist”.'
           } >> "$GITHUB_STEP_SUMMARY"
 

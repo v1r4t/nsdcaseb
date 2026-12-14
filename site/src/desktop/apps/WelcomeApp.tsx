@@ -16,7 +16,7 @@ export default function WelcomeApp() {
       <p>Open a folder on the desktop to explore.</p>
       <p>Start &gt; Programs lists everything else.</p>
       <p>&nbsp;</p>
-      <p>— NSDC 96</p>
+      <p>— NSDC</p>
     </Notepad>
   );
 }

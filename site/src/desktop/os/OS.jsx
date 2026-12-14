@@ -8,7 +8,7 @@ import LogonScreen from './LogonScreen'
 import ShutdownScreen from './ShutdownScreen'
 import { WindowManagerProvider } from './WindowManager'
 
-const LOGON_KEY = 'nsdc96.logonSeen'
+const LOGON_KEY = 'nsdc.logonSeen'
 
 function logonSeen() {
   try {
@@ -23,6 +23,14 @@ function markLogonSeen() {
     window.sessionStorage.setItem(LOGON_KEY, '1')
   } catch {
     /* Private mode can refuse storage; the desktop still opens. */
+  }
+}
+
+function clearLogonSeen() {
+  try {
+    window.sessionStorage.removeItem(LOGON_KEY)
+  } catch {
+    /* Private mode can refuse storage; logon still shows for this load. */
   }
 }
 
@@ -47,6 +55,12 @@ export default function OS({ boot = true }) {
     setPhase('running')
   }
 
+  const logoff = () => {
+    // Forget the "already seen" mark so a reload still lands on logon.
+    clearLogonSeen()
+    setPhase('logon')
+  }
+
   return (
     <div className="os-root">
       {phase === 'booting' && <BootScreen onDone={finishBoot} />}
@@ -56,6 +70,7 @@ export default function OS({ boot = true }) {
           <Desktop
             onShutdown={() => setPhase('off')}
             onRestart={() => setPhase('booting')}
+            onLogoff={logoff}
           />
         </WindowManagerProvider>
       )}

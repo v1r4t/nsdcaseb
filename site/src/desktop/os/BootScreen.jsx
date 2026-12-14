@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Icon } from './icons'
+import emblem from '../assets/nsdc-emblem.png'
 
 export default function BootScreen({ onDone }) {
   const [phase, setPhase] = useState('bios')
@@ -41,18 +41,18 @@ export default function BootScreen({ onDone }) {
           <p>&nbsp;</p>
           <p>Memory Test : 640K OK</p>
           <p>Detecting IDE drives ...</p>
-          <p>Primary Master : NSDC96 (C:)</p>
+          <p>Primary Master : NSDC (C:)</p>
           <p>Primary Slave : None</p>
           <p>&nbsp;</p>
-          <p>Starting NSDC 96...</p>
+          <p>Starting NSDC...</p>
           <p className="boot__cursor">_</p>
         </div>
       ) : (
         <div className="boot__logo">
-          <Icon name="start" size={64} />
-          <h1>NSDC 96</h1>
+          <img className="boot__emblem" src={emblem} alt="" aria-hidden="true" />
+          <h1>NSDC</h1>
           <p>National Student Data Corps</p>
-          <p className="boot__starting">Starting NSDC 96...</p>
+          <p className="boot__starting">Starting NSDC...</p>
         </div>
       )}
 

@@ -10,7 +10,7 @@ describe('BootScreen', () => {
 
     render(<BootScreen onDone={onDone} />)
 
-    expect(screen.getByText(/Starting NSDC 96/i)).toBeInTheDocument()
+    expect(screen.getByText(/Starting NSDC/i)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /skip/i }))
 
     expect(onDone).toHaveBeenCalledTimes(1)

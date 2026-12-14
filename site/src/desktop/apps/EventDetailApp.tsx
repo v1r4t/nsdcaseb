@@ -16,7 +16,9 @@ import {
 import type { EventDetail, RegistrationStatus } from '../../lib/events';
 import { useAuth } from '../../lib/auth';
 import { posterSources } from '../../lib/image-variants';
+import { listProjects } from '../../lib/projects';
 import { eventSharePayload, eventShareUrl } from '../../lib/share';
+import { CLUB } from '../data/club';
 import { useAsync } from '../lib/useAsync';
 import { Icon } from '../os/icons';
 import { Button } from '../os/ui';
@@ -67,8 +69,15 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
     () => (id && user ? myRegistration(id) : Promise.resolve({ registration: null })),
     [id, user],
   );
+  const { data: projectData } = useAsync(listProjects, []);
 
-  const event: EventDetail | undefined = data?.event;
+  // A local copy lets a post-action refetch update seats and status without
+  // flipping useAsync back to its loading state (which would blank the sheet
+  // mid-receipt). Keyed by id so opening another event never shows a stale one.
+  const [freshEvent, setFreshEvent] = useState<{ id: string; event: EventDetail } | null>(null);
+  const event: EventDetail | undefined =
+    freshEvent && freshEvent.id === id ? freshEvent.event : data?.event;
+
   const [status, setStatus] = useState<RegistrationStatus | null>(null);
   const [name, setName] = useState('');
   const [regNumber, setRegNumber] = useState('');
@@ -78,9 +87,33 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
   const [busy, setBusy] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
 
+  // The detail window is reused when another event is opened, so a receipt
+  // from the previous sheet must not follow it across.
+  useEffect(() => {
+    setStatus(null);
+    setNotice('');
+    setFormError('');
+  }, [id]);
+
   useEffect(() => {
     if (mine?.registration) setStatus(mine.registration.status);
   }, [mine]);
+
+  // The event payload already carries this session's registration. Apply it
+  // as soon as the event loads so a failed /my-registration call cannot show
+  // the sign-up form to someone who is already registered. A null `mine` is
+  // never applied: it is also what guests get, and the local "cancelled"
+  // receipt must survive a refetch.
+  useEffect(() => {
+    if (!user || !event?.mine) return;
+    setStatus(event.mine.status);
+  }, [event, user]);
+
+  // A background fetch replaces the event object once, so switching back to
+  // a previously refreshed event still shows the newest server data.
+  useEffect(() => {
+    setFreshEvent(null);
+  }, [data]);
 
   useEffect(() => {
     if (!user) return;
@@ -92,9 +125,25 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
     setPosterFailed(false);
   }, [event?.id, event?.poster_url]);
 
+  const refreshEvent = async () => {
+    if (!id) return;
+    try {
+      const next = await getEvent(id);
+      setFreshEvent({ id, event: next.event });
+    } catch {
+      // Keep the sheet and the registration receipt on screen; the action
+      // already succeeded and a failed refresh is not worth blanking them.
+    }
+  };
+
   const openLogin = () => {
     openApp('login');
     navigate('/login');
+  };
+
+  const openProject = (projectId: string) => {
+    openApp('projectDetail', { params: { id: projectId } });
+    navigate(`/projects/${encodeURIComponent(projectId)}`);
   };
 
   const submit = async (formEvent: FormEvent<HTMLFormElement>) => {
@@ -126,6 +175,8 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
             : ''
         }`.trim(),
       );
+      // Seats and the server's `mine` both changed with this registration.
+      void refreshEvent();
     } catch (err) {
       setFormError(err instanceof ApiError ? errorText(err) : 'Something went wrong. Please try again.');
     } finally {
@@ -149,6 +200,8 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
           .then(() => {
             setStatus('cancelled');
             setNotice('Registration cancelled.');
+            // Release the seat on screen too, without erasing the receipt.
+            void refreshEvent();
           })
           .catch((err: unknown) => {
             setFormError(err instanceof ApiError ? errorText(err) : 'Could not cancel. Try again.');
@@ -199,6 +252,9 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
   const active = status === 'registered' || status === 'waitlisted';
   const canRegister = event.registration_open && !ended && !active;
   const poster = posterSources(event.poster_url, event.poster_variants);
+  const related = (projectData?.projects ?? []).filter(
+    (project) => project.event_id === event.id,
+  );
 
   return (
     <div className="event">
@@ -295,7 +351,7 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
                 ) : (
                   <p className="event__hint">
                     Guest registration cannot be cancelled from here. Contact the organizers at{' '}
-                    <a href="mailto:nsdcaseb@gmail.com">nsdcaseb@gmail.com</a>.
+                    <a href={`mailto:${CLUB.email}`}>{CLUB.email}</a>.
                   </p>
                 )}
               </div>
@@ -371,6 +427,26 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
             )}
           </aside>
         </div>
+
+        {related.length > 0 && (
+          <section className="event__related" aria-label="Related projects">
+            <h2>Related projects</h2>
+            <ul>
+              {related.map((project) => (
+                <li key={project.id}>
+                  <button
+                    type="button"
+                    className="btn98 event__related-item"
+                    onClick={() => openProject(project.id)}
+                  >
+                    <span>{project.title}</span>
+                    <span>{project.author.trim() || 'Project'}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
       <div className="event__status">
         <span>{event.title}</span>

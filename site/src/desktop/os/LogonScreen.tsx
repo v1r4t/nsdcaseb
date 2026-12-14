@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import wallpaper from '../assets/bliss.jpg';
-import { ApiError, forgotPassword } from '../../lib/api';
+import { ApiError, forgotPassword, resendVerification } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { CLUB } from '../data/club';
 import { Icon } from './icons';
@@ -59,6 +59,7 @@ export default function LogonScreen({
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [needsVerify, setNeedsVerify] = useState(false);
   const [busy, setBusy] = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
 
@@ -70,12 +71,30 @@ export default function LogonScreen({
     setMode(next);
     setError('');
     setNotice('');
+    setNeedsVerify(false);
+  };
+
+  const resend = async () => {
+    if (!email.trim()) return setError('Enter your college email.');
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      await resendVerification(email.trim());
+      setNeedsVerify(false);
+      setNotice("If that address needs verification, we've sent a new link.");
+    } catch (err) {
+      setError(err instanceof ApiError ? messageFor(err, mode) : 'Something went wrong. Please try again.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError('');
     setNotice('');
+    setNeedsVerify(false);
 
     if (mode === 'forgot') {
       if (!email.trim()) return setError('Enter your college email.');
@@ -99,7 +118,9 @@ export default function LogonScreen({
         await login(email.trim(), password, remember, adminCode.trim() || undefined);
         onDone?.();
       } catch (err) {
-        setError(err instanceof ApiError ? messageFor(err, mode) : 'Something went wrong. Please try again.');
+        const apiError = err instanceof ApiError ? err : null;
+        setNeedsVerify(apiError?.error === 'email_unverified');
+        setError(apiError ? messageFor(apiError, mode) : 'Something went wrong. Please try again.');
       } finally {
         setBusy(false);
       }
@@ -141,7 +162,7 @@ export default function LogonScreen({
 
   const formTitle =
     mode === 'signin'
-      ? 'Log on to NSDC 96'
+      ? 'Log on to NSDC'
       : mode === 'signup'
         ? 'Create your account'
         : mode === 'forgot'
@@ -152,16 +173,16 @@ export default function LogonScreen({
     <div className="logon" style={{ backgroundImage: `url("${wallpaper}")` }}>
       <div className="logon__shade" aria-hidden="true" />
 
-      <section className="logon__frame" aria-label="Welcome to NSDC 96">
+      <section className="logon__frame" aria-label="Welcome to NSDC">
         <header className="logon__titlebar">
           <Icon name="computer" size={16} />
-          <span>Welcome to NSDC 96</span>
+          <span>Welcome to NSDC</span>
         </header>
 
         <div className="logon__body">
           <aside className="logon__brand">
             <Icon name="computer" size={48} />
-            <h1>NSDC 96</h1>
+            <h1>NSDC</h1>
             <p className="logon__brand-name">National Student Data Corps</p>
             <p>{CLUB.chapter}</p>
             <p className="logon__build">Build 2026.12</p>
@@ -313,6 +334,11 @@ export default function LogonScreen({
                   <p className="logon__notice" role="status">
                     {notice}
                   </p>
+                )}
+                {needsVerify && (
+                  <Button onClick={resend} disabled={busy}>
+                    Resend verification email
+                  </Button>
                 )}
 
                 <p className="logon__switch">

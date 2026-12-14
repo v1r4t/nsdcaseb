@@ -251,7 +251,7 @@ async function handleRequest(request: Request, env: SiteEnv): Promise<Response> 
     // Origin-aware: staging advertises staging, production advertises apex.
     const origin = new URL(request.url).origin;
     const body =
-      `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: ${origin}/sitemap.xml\n`;
+      `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /admin-console.html\nDisallow: /api/\nSitemap: ${origin}/sitemap.xml\n`;
     return new Response(request.method === 'HEAD' ? null : body, {
       status: 200,
       headers: {
@@ -287,9 +287,19 @@ async function handleRequest(request: Request, env: SiteEnv): Promise<Response> 
     if (contentType.includes('text/html') && !isKnownRoute(pathname)) {
       return applySecurityHeaders(withDefaultMeta(request, toNotFound(res)), env);
     }
-    // The framed admin document is a real HTML page, not the SPA shell: give
-    // it the same security policy the shell receives.
-    if (pathname === '/admin-console.html') return applySecurityHeaders(res, env);
+    // The framed admin document is a real HTML page, not the SPA shell: it is
+    // the one document allowed to be framed same-origin, and it must never be
+    // indexed (defence in depth alongside its meta robots tag).
+    if (pathname === '/admin-console.html') {
+      const headers = new Headers(res.headers);
+      headers.set('x-robots-tag', 'noindex, nofollow');
+      const admin = new Response(res.body, {
+        status: res.status,
+        statusText: res.statusText,
+        headers,
+      });
+      return applySecurityHeaders(admin, env, { allowSameOriginFraming: true });
+    }
     return res;
   }
 

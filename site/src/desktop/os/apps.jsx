@@ -28,7 +28,7 @@ const notepadMenus = [
   },
   {
     label: 'Help',
-    items: [{ label: 'About NSDC 96', action: 'about' }],
+    items: [{ label: 'About NSDC', action: 'about' }],
   },
 ]
 
@@ -39,7 +39,7 @@ const systemMenus = [
   },
   {
     label: 'Help',
-    items: [{ label: 'About NSDC 96', action: 'about' }],
+    items: [{ label: 'About NSDC', action: 'about' }],
   },
 ]
 
@@ -64,7 +64,7 @@ const explorerMenus = [
   },
   {
     label: 'Help',
-    items: [{ label: 'About NSDC 96', action: 'about' }],
+    items: [{ label: 'About NSDC', action: 'about' }],
   },
 ]
 

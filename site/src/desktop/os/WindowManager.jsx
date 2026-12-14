@@ -36,7 +36,7 @@ export function WindowManagerProvider({ apps, children }) {
 
   const alertUser = useCallback(
     ({
-      title = 'NSDC 96',
+      title = 'NSDC',
       text = '',
       icon = 'error',
       buttons = [{ label: 'OK', value: 'ok' }],
@@ -187,7 +187,7 @@ export function WindowManagerProvider({ apps, children }) {
           return {
             ...item,
             maximized: false,
-            ...(item.prevRect ?? {}),
+            ...item.prevRect,
             prevRect: null,
           }
         }

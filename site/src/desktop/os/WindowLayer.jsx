@@ -43,8 +43,8 @@ export default function WindowLayer() {
     }
     if (action === 'about') {
       alertUser({
-        title: 'About NSDC 96',
-        text: 'NSDC 96 — the National Student Data Corps chapter at Amrita Vishwa Vidyapeetham, Bengaluru. Every window is backed by the club site.',
+        title: 'About NSDC',
+        text: 'NSDC — the National Student Data Corps chapter at Amrita Vishwa Vidyapeetham, Bengaluru. Every window is backed by the club site.',
         icon: 'help',
       })
       return
@@ -55,7 +55,7 @@ export default function WindowLayer() {
     }
     if (action) {
       alertUser({
-        title: item?.label ?? 'NSDC 96',
+        title: item?.label ?? 'NSDC',
         text: 'That command is not available in this window.',
         icon: 'help',
       })

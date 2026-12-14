@@ -6,6 +6,7 @@ import { useAsync } from '../lib/useAsync';
 import Explorer from '../os/Explorer';
 import { Icon } from '../os/icons';
 import { Button } from '../os/ui';
+import { useMediaQuery } from '../os/useMediaQuery';
 import { useWindows } from '../os/WindowManager';
 
 function statusOf(event: EventSummary): string {
@@ -22,6 +23,8 @@ export default function EventsApp({ windowId }: { windowId: string }) {
   const event = events.find((item) => item.id === selected) ?? events[0];
   const { openApp } = useWindows();
   const navigate = useNavigate();
+  // Matches the breakpoint where the Explorer hides its preview pane.
+  const compact = useMediaQuery('(max-width: 720px)');
 
   const openEvent = (id: string) => {
     openApp('eventDetail', { params: { id } });
@@ -88,7 +91,11 @@ export default function EventsApp({ windowId }: { windowId: string }) {
                 key={item.id}
                 tabIndex={0}
                 aria-selected={event?.id === item.id}
-                onClick={() => setSelected(item.id)}
+                onClick={() => {
+                  setSelected(item.id);
+                  // No preview pane on compact screens: a tap opens the detail.
+                  if (compact) openEvent(item.id);
+                }}
                 onDoubleClick={() => openEvent(item.id)}
                 onKeyDown={(keyEvent) => {
                   if (keyEvent.key === 'Enter' || keyEvent.key === ' ') {

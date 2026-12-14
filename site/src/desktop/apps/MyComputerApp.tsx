@@ -40,7 +40,7 @@ export default function MyComputerApp() {
         <Icon name="computer" size={48} />
         <div>
           <h1>My Computer</h1>
-          <p>NSDC 96 · Build 2026.12</p>
+          <p>NSDC · Build 2026.12</p>
         </div>
       </div>
       <dl className="sysprops__list">

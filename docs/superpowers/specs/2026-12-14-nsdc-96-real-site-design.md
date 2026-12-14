@@ -1,4 +1,4 @@
-# NSDC 96 × Real Site — Design
+# NSDC × Real Site — Design
 
 **Date:** 2026-12-14
 **Status:** Implemented — merged to `main`
@@ -9,7 +9,7 @@
 ## Intent
 
 The complete NSDC club site — real events, registrations, archive, projects,
-recruitment, accounts and admin — presented as the NSDC 96 Windows 95/98
+recruitment, accounts and admin — presented as the NSDC Windows 95/98
 desktop. The desktop is the interface, not a hero image. Every window is backed
 by the existing Cloudflare Worker and D1 data; nothing is a demo.
 
@@ -20,7 +20,7 @@ is. If the branch wins, the same app can replace `site/` on `main` later.
 
 - Keep every public route and feature working against the real API.
 - Keep the full admin console working, tab for tab.
-- Keep the NSDC 96 shell: boot, 98 logon, wallpaper, desktop icons, window
+- Keep the NSDC shell: boot, 98 logon, wallpaper, desktop icons, window
   manager, taskbar, Start menu, shutdown. The logon offers sign in, create
   account, password reset and continue as guest.
 - Keep real URLs (`/registrations/:id`, `/projects/:id`, `/verify-email`, …),
@@ -71,7 +71,7 @@ is. If the branch wins, the same app can replace `site/` on `main` later.
 
 ## Approaches considered
 
-1. **Theme-first: keep NSDC 96, connect the real site behind it (chosen).**
+1. **Theme-first: keep NSDC, connect the real site behind it (chosen).**
    Copy the finished shell into `site/`, then replace its demo store and content
    module with the real API clients and rebuild the missing screens with the
    theme's primitives. Visual fidelity is fixed by construction; work goes into
@@ -94,7 +94,7 @@ site/
   src/
     main.tsx                 BrowserRouter + root imports
     App.tsx                  AuthProvider + OS
-    os/                      ported NSDC 96 shell (boot, desktop, windows,
+    os/                      ported NSDC shell (boot, desktop, windows,
                              taskbar, start menu, explorer, notepad, dialogs)
     apps/                    route apps, backed by real data
     components/              shared 98 widgets (tables, fields, tabs, status

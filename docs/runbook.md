@@ -8,17 +8,20 @@ back the site up, watch it, and ship. Baseline numbers live in
 
 | Surface | Worker / config | Content |
 | --- | --- | --- |
-| `preview.nsdcaseb.xyz` | `nsdcaseb-staging` / `wrangler.staging.jsonc` | Full club site, **ink-on-paper** design (paper `#F2EEE3`, ink `#111110`, seal `#B33C1B`). This is the current build target for all site work. |
+| `preview.nsdcaseb.xyz` | `nsdcaseb-staging` / `wrangler.staging.jsonc` | Full club site, **NSDC** Windows 98 desktop (boot screen, 98 logon, Bliss wallpaper, windows, taskbar, Start menu). This is the current build target for all site work. |
 | `nsdcaseb.xyz`, `www.nsdcaseb.xyz` | `nsdcaseb` / `wrangler.jsonc` | Coming-soon teaser + launch list, until the cutover in `docs/production-cutover.md`. |
-| production site (prepared) | `nsdcaseb-site` / `wrangler.production.jsonc` | Full site deployed on workers.dev only; apex/`www` are still on the teaser. |
+| production site (prepared) | `nsdcaseb-site` / `wrangler.production.jsonc` | Full NSDC desktop deployed on workers.dev only; apex/`www` are still on the teaser. |
 
-Everything below that says "the site" means the ink-on-paper app on
+Everything below that says "the site" means the NSDC desktop app on
 `preview.nsdcaseb.xyz`. The teaser has no admin, auth or D1 binding.
 
 ## Admin console (`/admin`, sign in as `ob`)
 
-Unlock via the AdminDoor, then use the tabs. Every tab needs an `ob` session;
-members get 403.
+`/admin` answers a camouflage 404 until the middle `0` is clicked; that opens
+the NSDC Control Panel, which frames the complete console document at
+`/admin-console.html`. `/about`, `/team` and `/achievements` are real desktop
+routes (About.txt, Team address book, Achievements explorer). Every tab needs
+an `ob` session; members get 403.
 
 | Tab | Path in UI | What it does |
 | --- | --- | --- |
@@ -325,8 +328,8 @@ against production: it creates and deletes real admin data.
 Sign in via the site first, then call from that browser session, or reuse the
 session cookie with curl. Mutations are audit-logged.
 
-- **Landing sections** (`about`, `origin` copy): no editor in the Content tab
-  (intentionally removed). Update directly:
+- **About window copy** (`about`, `origin` sections): no editor in the Content
+  tab (intentionally removed). Update directly:
   `PUT /api/content/sections/about` (or `/origin`) with `{"title": "…", "body": "…"}`.
 - **Projects**: `POST /api/projects` (title, summary, description, stack ≤12,
   url, cover_url, status `active|shipped|archived`, event_id, featured) and
@@ -411,14 +414,14 @@ the public form (the API floor is 10). Public submissions are limited to
 
 ## When fallback content shows
 
-- **Landing about/origin/bearers/achievements**: the page never renders empty —
+- **About / Team / Achievements windows**: the app never renders empty —
   `site/src/lib/content.ts` `FALLBACK_CONTENT` (baked-in copy) shows on *any*
   fetch failure (API down, migration not applied, malformed rows). If you see
   stale-but-plausible copy instead of your edits, check `/api/content` first:
   a 404/500 means the worker/DB is the problem, not your edit.
-- **Announcement/testimonials**: failures resolve to "no announcement" /
-  empty rotation (the Testimonials block renders nothing — no placeholder).
-  Missing testimonials on the page = fetch failed or zero `active` rows.
+- **Announcement**: a failed `/api/site` leaves the mail window on its generic
+  "News from the chapter." line. A missing announcement means the fetch failed
+  or `announcement_active` is off.
 - **Events / media / projects**: these show an error line ("Could not load…"),
   never fallback copy. An error there means the API is unreachable.
 
@@ -469,7 +472,7 @@ backup is D1-only; Supabase credentials are not required there.
 5. **Deploy** — `npx wrangler deploy -c wrangler.staging.jsonc`.
 6. **Smoke** — shell, security headers, routes (`/nope` + `/admin` must 404),
    data APIs, canonical origin, XML sitemap and the Supabase CSP origin.
-7. **Summary** — commit, reason, artifact name and the manual ink-on-paper
+7. **Summary** — commit, reason, artifact name and the manual NSDC visual
    checks still due. On failure it prints the rollback commands.
 
 The job never touches `nsdcaseb` (teaser) or `nsdcaseb-site` (production).
@@ -494,7 +497,7 @@ npm run migrate:staging
 # 3. Deploy the worker + dist-site assets.
 npx wrangler deploy -c wrangler.staging.jsonc
 
-# 4. Smoke it (see the checklist below), then check the ink-on-paper items.
+# 4. Smoke it (see the checklist below), then check the NSDC items.
 ```
 
 If a migration is pending and the backup step cannot run (expired login,
@@ -635,31 +638,33 @@ the production cutover. Use `-H 'cache-control: no-cache'` for the first
       `https://preview.nsdcaseb.xyz/registrations`).
 - [ ] `/sitemap.xml` is `application/xml` and advertises the preview origin.
 
-### Manual — ink-on-paper
+### Manual — NSDC desktop
 
-- [ ] Page ground is paper `#F2EEE3`, type is ink `#111110`; no dark-theme
-      flash and no cream-on-cream text (check the landing, admin tables/forms,
-      footer and announcement banner).
-- [ ] Header/Footer render the kit chrome; seal is an accent only (≈10% of a
-      viewport, never body copy).
-- [ ] Landing StoryStages 01/02/03 render with the typed record panel and no
-      globe/canvas; reduced motion leaves a readable static stack, and mobile
-      uses the paper composition with no room line-art behind copy.
-- [ ] No layout jump on `/recruit` desktop or `/registrations` mobile
-      (CLS < 0.1); fonts are the local Bespoke Serif / Switzer / Geist Mono.
-- [ ] Archive contact sheet and event posters still show real media (no kit
+- [ ] Boot screen and 98 logon render; sign in, create account, password reset
+      and continue as guest all reach the desktop.
+- [ ] Desktop shows the Bliss wallpaper, icons, taskbar clock and Start menu;
+      windows open, stack, drag and minimize/maximize/close with no clipped
+      chrome or missing dialog buttons.
+- [ ] `/admin` is a camouflage 404; the middle zero opens the Control Panel,
+      the framed `/admin-console.html` console renders, and its tabs and forms
+      stay legible inside the 98 frame.
+- [ ] Reduced motion and mobile still leave a usable desktop (logon reachable,
+      no horizontal scroll, dialogs fit the viewport).
+- [ ] Archive picture viewer and event posters still show real media (no
       placeholders), and gallery items match `Admin → Gallery`.
 
 ### Manual — product
 
+- [ ] `/about`, `/team` and `/achievements` are 200 and show real content.
 - [ ] Register a college address → verification mail arrives; verify, log in,
       reload stays signed in, logout clears the session.
 - [ ] Register for an open event → confirmed or waitlisted; cancel → seat
       frees and the oldest waiter is promoted.
 - [ ] `/recruit` submits and the status lookup returns the same status;
       `Admin → Recruitment` can select/reject and download CSV.
-- [ ] `/admin` while locked is a camouflage 404; unlock with
-      `ADMIN_ENTRY_CODE`; a member session gets 403.
+- [ ] `/admin` while locked is a camouflage 404; the middle zero opens the
+      Control Panel; the `ob` logon needs `ADMIN_ENTRY_CODE`; a member session
+      gets 403.
 - [ ] `Admin → Email → Send test email` reports a Resend id (the only proof
       the key + sender domain work).
 - [ ] After a cron cycle (≤15 min): `email_outbox` pending drops, or attempts
