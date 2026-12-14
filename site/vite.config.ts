@@ -16,6 +16,12 @@ export default defineConfig({
   build: {
     outDir: '../dist-site',
     emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        main: resolve(root, 'index.html'),
+        admin: resolve(root, 'admin-console.html'),
+      },
+    },
   },
   server: {
     port: 5174,

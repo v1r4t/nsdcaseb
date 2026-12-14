@@ -1,0 +1,207 @@
+import { useEffect, useRef, useState } from 'react'
+import { useAuth } from '../../lib/auth'
+import { SOCIALS } from '../data/club'
+import { apps, startDocuments, startPrograms, startSettings } from './apps'
+import { Icon } from './icons'
+
+function SubItem({ label, icon, onClick, disabled }) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className="start-menu__subitem"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {icon ? <Icon name={icon} size={16} /> : <span className="start-menu__bullet" />}
+      <span>{label}</span>
+    </button>
+  )
+}
+
+function MenuRow({ label, icon, submenu, open, onHover, onToggle, onClick, disabled }) {
+  return (
+    <div className="start-menu__row" onPointerEnter={() => submenu && onHover()}>
+      <button
+        type="button"
+        role="menuitem"
+        className="start-menu__item"
+        disabled={disabled}
+        aria-haspopup={submenu ? 'menu' : undefined}
+        aria-expanded={submenu ? open : undefined}
+        onClick={() => {
+          if (submenu) onToggle()
+          else onClick?.()
+        }}
+      >
+        <Icon name={icon} size={16} />
+        <span>{label}</span>
+        {submenu && (
+          <span className="start-menu__arrow" aria-hidden="true">
+            ▶
+          </span>
+        )}
+      </button>
+      {submenu && open && (
+        <div className="start-menu__sub" role="menu" aria-label={label}>
+          {submenu}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default function StartMenu({ onClose, onLaunch, onShutdown, onMessage }) {
+  const [openSub, setOpenSub] = useState(null)
+  const rootRef = useRef(null)
+  const { user, logout } = useAuth()
+
+  useEffect(() => {
+    const onPointerDown = (event) => {
+      if (event.target instanceof Element && event.target.closest('[data-start-button]')) {
+        return
+      }
+      if (!rootRef.current?.contains(event.target)) onClose?.()
+    }
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') onClose?.()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [onClose])
+
+  const choose = (action) => {
+    onClose?.()
+    action?.()
+  }
+
+  const programs = startPrograms.map((key) => (
+    <SubItem
+      key={key}
+      label={apps[key].menuLabel ?? apps[key].heading}
+      icon={apps[key].icon}
+      onClick={() => choose(() => onLaunch(key))}
+    />
+  ))
+
+  const documents = startDocuments.map((doc) => (
+    <SubItem
+      key={doc.id}
+      label={doc.label}
+      icon={doc.icon}
+      onClick={() => choose(() => onLaunch(doc.appKey))}
+    />
+  ))
+
+  const settings = startSettings.map((setting) => (
+    <SubItem
+      key={setting.id}
+      label={setting.label}
+      icon={setting.icon}
+      disabled={setting.disabled}
+      onClick={() =>
+        choose(() => {
+          if (setting.disabled) return
+          onLaunch(setting.appKey)
+        })
+      }
+    />
+  ))
+
+  if (user?.role === 'ob') {
+    settings.push(
+      <SubItem
+        key="control-panel"
+        label="Control Panel"
+        icon="control"
+        onClick={() => choose(() => onLaunch('admin'))}
+      />,
+    )
+  }
+
+  const favorites = SOCIALS.map((social) => (
+    <SubItem
+      key={social.id}
+      label={social.label}
+      onClick={() => choose(() => window.open(social.href, '_blank', 'noopener,noreferrer'))}
+    />
+  ))
+
+  return (
+    <div className="start-menu" id="start-menu" role="menu" aria-label="Start menu" ref={rootRef}>
+      <div className="start-menu__banner" aria-hidden="true">
+        NSDC 96
+      </div>
+      <div className="start-menu__body">
+        {user && (
+          <div className="start-menu__user">
+            <span>
+              Signed in as <strong>{user.name}</strong>
+            </span>
+            <button type="button" className="start-menu__logoff" onClick={() => choose(logout)}>
+              Log off
+            </button>
+          </div>
+        )}
+
+        <MenuRow
+          label="Programs"
+          icon="folder"
+          submenu={programs}
+          open={openSub === 'programs'}
+          onHover={() => setOpenSub('programs')}
+          onToggle={() => setOpenSub('programs')}
+        />
+        <MenuRow
+          label="Documents"
+          icon="text"
+          submenu={documents}
+          open={openSub === 'documents'}
+          onHover={() => setOpenSub('documents')}
+          onToggle={() => setOpenSub('documents')}
+        />
+        {settings.length > 0 && (
+          <MenuRow
+            label="Settings"
+            icon="control"
+            submenu={settings}
+            open={openSub === 'settings'}
+            onHover={() => setOpenSub('settings')}
+            onToggle={() => setOpenSub('settings')}
+          />
+        )}
+        <MenuRow
+          label="Favorites"
+          icon="ie"
+          submenu={favorites}
+          open={openSub === 'favorites'}
+          onHover={() => setOpenSub('favorites')}
+          onToggle={() => setOpenSub('favorites')}
+        />
+        <div className="start-menu__separator" role="separator" />
+        <MenuRow
+          label="Help"
+          icon="help"
+          onClick={() =>
+            choose(() =>
+              onMessage?.(
+                'Help',
+                'NSDC 96 — open a desktop icon to launch it. Start > Shut Down powers off.',
+              ),
+            )
+          }
+        />
+        <div className="start-menu__separator" role="separator" />
+        <MenuRow
+          label="Shut Down..."
+          icon="computer"
+          onClick={() => choose(onShutdown)}
+        />
+      </div>
+    </div>
+  )
+}

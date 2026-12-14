@@ -287,6 +287,9 @@ async function handleRequest(request: Request, env: SiteEnv): Promise<Response> 
     if (contentType.includes('text/html') && !isKnownRoute(pathname)) {
       return applySecurityHeaders(withDefaultMeta(request, toNotFound(res)), env);
     }
+    // The framed admin document is a real HTML page, not the SPA shell: give
+    // it the same security policy the shell receives.
+    if (pathname === '/admin-console.html') return applySecurityHeaders(res, env);
     return res;
   }
 

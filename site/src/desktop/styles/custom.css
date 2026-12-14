@@ -1,0 +1,206 @@
+/* ---------- Event and project sheets (98 primitives, real content) ---------- */
+
+.event,
+.project {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--w98-face);
+}
+
+.event__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 2px;
+  padding: 10px 12px 14px;
+  background: #ffffff;
+  border: 1px solid;
+  border-color: #808080 #ffffff #ffffff #808080;
+  box-shadow: inset 1px 1px 0 #000000;
+}
+
+.event__head {
+  padding-bottom: 8px;
+  border-bottom: 1px solid #a0a0a0;
+}
+
+.event__kicker {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #000080;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.event__head h1 {
+  margin-top: 4px;
+  font-size: 20px;
+  line-height: 1.15;
+}
+
+.event__when {
+  margin-top: 4px;
+  color: #404040;
+  font-size: 11px;
+}
+
+.event__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
+  gap: 14px;
+  margin-top: 10px;
+}
+
+@media (max-width: 720px) {
+  .event__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.event__main {
+  min-width: 0;
+}
+
+.event__poster {
+  display: block;
+  max-width: min(100%, 520px);
+  height: auto;
+  margin-bottom: 10px;
+  border: 1px solid #808080;
+}
+
+.event__copy {
+  margin-bottom: 8px;
+  white-space: pre-wrap;
+  font-size: 12px;
+  line-height: 1.5;
+  user-select: text;
+}
+
+.event__side {
+  min-width: 0;
+}
+
+.event__facts {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px;
+  background: #f4f4f4;
+  border: 1px solid;
+  border-color: #808080 #ffffff #ffffff #808080;
+}
+
+.event__facts div {
+  display: grid;
+  grid-template-columns: 86px 1fr;
+  gap: 8px;
+  border-bottom: 1px dotted #b0b0b0;
+  padding-bottom: 3px;
+}
+
+.event__facts dt {
+  color: #404040;
+  font-size: 11px;
+}
+
+.event__facts dd {
+  margin: 0;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.event__panel {
+  display: grid;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 8px;
+  border: 1px solid #808080;
+  background: #f4f4f4;
+}
+
+.event__panel-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.event__hint,
+.event__message {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.event__message {
+  margin-top: 8px;
+  padding: 5px 7px;
+  border: 1px solid #2f6f3a;
+  background: #e8f4e8;
+}
+
+.event__message--error {
+  border-color: #a00000;
+  background: #ffecec;
+}
+
+.event__textarea {
+  min-height: 54px;
+  resize: vertical;
+}
+
+.event__state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 18px;
+  background: var(--w98-face);
+}
+
+.event__status {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px;
+  border-top: 1px solid #808080;
+  background: var(--w98-face);
+  font-size: 11px;
+}
+
+.project__summary {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 700;
+}
+
+.project__case {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dotted #a0a0a0;
+}
+
+.project__case h2 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #000080;
+}
+
+/* Phone: sheets read as one column and the window body scrolls. */
+@media (max-width: 720px) {
+  .event__body {
+    padding: 8px;
+  }
+
+  .event__head h1 {
+    font-size: 18px;
+  }
+}

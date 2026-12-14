@@ -1,0 +1,39 @@
+.admin-app {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: #c0c0c0;
+}
+
+.admin-app__frame {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: #c0c0c0;
+}
+
+.admin-door__hint {
+  display: flex;
+  align-items: baseline;
+  gap: 1px;
+  margin-top: 8px;
+  color: #404040;
+  font-size: 24px;
+  line-height: 1;
+  letter-spacing: 0.08em;
+}
+
+.admin-door__zero {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: default;
+}
+
+.admin-door__zero:focus-visible {
+  outline: 1px dotted #000;
+  outline-offset: 1px;
+}
