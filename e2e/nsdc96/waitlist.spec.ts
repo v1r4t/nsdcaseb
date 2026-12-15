@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect, clearEventRegistrations, registerViaApi, uniqueEmail } from '../fixtures';
+import { passLogonIfShown } from './helpers';
 
 // Capacity-1 waitlist and promotion: two separate signed-in browser contexts
 // fill the single seat, the overflow joins the waitlist, and cancelling the
@@ -29,6 +30,7 @@ function member(label: string, mobile: string): Member {
 
 async function openSeatForm(page: Page) {
   await page.goto(`/registrations/${EVENT_ID}`);
+  await passLogonIfShown(page);
   const win = page.getByRole('region', { name: 'Event' });
   await expect(win.getByText('Register your seat')).toBeVisible();
   return win;

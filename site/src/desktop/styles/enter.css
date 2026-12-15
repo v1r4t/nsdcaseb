@@ -1,0 +1,181 @@
+/* "Open environment" gate for remembered sessions on a fresh tab. */
+
+.enter {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  overflow: auto;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+.enter__shade {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.enter__frame {
+  position: relative;
+  width: min(440px, 100%);
+  background: #c0c0c0;
+  border: 2px solid;
+  border-color: #ffffff #000000 #000000 #ffffff;
+  box-shadow: inset 1px 1px 0 #dfdfdf, 3px 3px 0 rgba(0, 0, 0, 0.35);
+  font-family: Tahoma, 'MS Sans Serif', 'Segoe UI', sans-serif;
+  font-size: 12px;
+  color: #000000;
+}
+
+.enter__titlebar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  background: linear-gradient(90deg, #000080, #1084d0);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.enter__body {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 22px 22px 18px;
+  background: #c0c0c0;
+}
+
+.enter__portrait {
+  flex: none;
+  width: 104px;
+  height: 104px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #000080, #1084d0);
+  border: 2px solid;
+  border-color: #808080 #ffffff #ffffff #808080;
+  box-shadow: inset 1px 1px 0 #4d4dbf;
+  color: #ffffff;
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  user-select: none;
+}
+
+.enter__info {
+  min-width: 0;
+  flex: 1;
+}
+
+.enter__eyebrow {
+  margin: 0 0 4px;
+  font-size: 11px;
+  color: #404040;
+}
+
+.enter__name {
+  margin: 0 0 6px;
+  font-size: 20px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.enter__meta {
+  margin: 0 0 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 11px;
+  color: #404040;
+}
+
+.enter__role {
+  padding: 1px 5px;
+  background: #000080;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.enter__email {
+  overflow-wrap: anywhere;
+}
+
+.enter__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.enter__open {
+  min-width: 180px;
+  min-height: 32px;
+  font-weight: 700;
+}
+
+.enter__logoff {
+  padding: 2px 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  color: #000080;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.enter__open:focus-visible,
+.enter__logoff:focus-visible {
+  outline: 1px dotted #000000;
+  outline-offset: 2px;
+}
+
+@media (max-width: 520px) {
+  .enter__body {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 18px 16px 16px;
+  }
+
+  .enter__meta {
+    justify-content: center;
+  }
+
+  .enter__actions {
+    align-items: center;
+  }
+
+  .enter__open {
+    min-height: 44px;
+  }
+}
+
+@media (forced-colors: active) {
+  .enter__frame,
+  .enter__portrait,
+  .enter__name,
+  .enter__eyebrow,
+  .enter__meta,
+  .enter__email,
+  .enter__logoff {
+    color: CanvasText;
+  }
+
+  .enter__role {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .enter__open:focus-visible,
+  .enter__logoff:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}

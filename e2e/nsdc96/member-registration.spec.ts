@@ -1,4 +1,5 @@
 import { test, expect, registerViaApi, uniqueEmail } from '../fixtures';
+import { passLogonIfShown } from './helpers';
 
 // Member registration through the 98 Event window: a live account gets the
 // prefilled seat form, registers for the event with a required question, sees
@@ -19,6 +20,7 @@ test('member registers, sees the registered state, then cancels', async ({ page 
   });
 
   await page.goto(`/registrations/${EVENT_ID}`);
+  await passLogonIfShown(page);
 
   const win = page.getByRole('region', { name: 'Event' });
   await expect(

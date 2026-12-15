@@ -25,6 +25,7 @@ const jsonResponse = (body, status = 200) => ({
 afterEach(() => {
   vi.unstubAllGlobals()
   window.sessionStorage.clear()
+  window.localStorage.clear()
 })
 
 describe('OS power', () => {
@@ -73,5 +74,102 @@ describe('OS power', () => {
       '/api/auth/logout',
       expect.objectContaining({ method: 'POST' }),
     )
+  })
+})
+
+describe('Enter gate for remembered sessions', () => {
+  function stubRememberedMember() {
+    return vi.fn(async (path) => {
+      if (path === '/api/auth/me') return jsonResponse({ user: member })
+      if (path === '/api/auth/logout') return jsonResponse(null, 204)
+      return jsonResponse({ error: 'not_found' }, 404)
+    })
+  }
+
+  it('a remembered session on a fresh tab shows the enter screen before the desktop', async () => {
+    const user = userEvent.setup()
+    window.localStorage.setItem('nsdc.booted.v1', '1')
+    vi.stubGlobal('fetch', stubRememberedMember())
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <App />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('region', { name: 'Welcome back' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Test Member' })).toBeInTheDocument()
+    expect(screen.getByText('member@bl.students.amrita.edu')).toBeInTheDocument()
+    expect(screen.queryByRole('main', { name: 'NSDC desktop' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Open environment' }))
+
+    expect(await screen.findByRole('main', { name: 'NSDC desktop' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Welcome back' })).not.toBeInTheDocument()
+    expect(window.sessionStorage.getItem('nsdc.entered')).toBe('1')
+  })
+
+  it('reloading inside the same tab skips the enter screen', async () => {
+    window.localStorage.setItem('nsdc.booted.v1', '1')
+    window.sessionStorage.setItem('nsdc.entered', '1')
+    window.sessionStorage.setItem('nsdc.logonSeen', '1')
+    vi.stubGlobal('fetch', stubRememberedMember())
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <App />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('main', { name: 'NSDC desktop' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Welcome back' })).not.toBeInTheDocument()
+  })
+
+  it('logging off from the enter screen clears the session and shows logon', async () => {
+    const user = userEvent.setup()
+    window.localStorage.setItem('nsdc.booted.v1', '1')
+    const fetchMock = stubRememberedMember()
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <App />
+      </MemoryRouter>,
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'Not you? Log off' }))
+
+    expect(await screen.findByRole('heading', { name: 'Log on to NSDC' })).toBeInTheDocument()
+    expect(window.sessionStorage.getItem('nsdc.entered')).toBeNull()
+    expect(window.sessionStorage.getItem('nsdc.logonSeen')).toBeNull()
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/auth/logout',
+      expect.objectContaining({ method: 'POST' }),
+    )
+  })
+
+  it('a guest entering through the logon is not shown the enter screen', async () => {
+    const user = userEvent.setup()
+    window.localStorage.setItem('nsdc.booted.v1', '1')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path) => {
+        if (path === '/api/auth/me') return jsonResponse({ error: 'unauthenticated' }, 401)
+        return jsonResponse({ error: 'not_found' }, 404)
+      }),
+    )
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <App />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('heading', { name: 'Log on to NSDC' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Continue as guest' }))
+
+    expect(await screen.findByRole('main', { name: 'NSDC desktop' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Welcome back' })).not.toBeInTheDocument()
+    expect(window.sessionStorage.getItem('nsdc.entered')).toBe('1')
   })
 })

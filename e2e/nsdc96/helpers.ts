@@ -1,18 +1,27 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
- * Boot and the logon gate are both part of the first visit. Tests that target a
- * deep link must either have a session (desktop wins) or explicitly continue as
- * guest. This helper waits for whichever state appears and dismisses logon.
+ * First-visit or remembered-session gates. Tests that target a deep link must
+ * either have a session (which now stops at the enter screen on a fresh tab) or
+ * explicitly continue as guest. This helper waits for whichever state appears
+ * and dismisses logon or the remembered-session enter gate.
  */
 export async function passLogonIfShown(page: Page): Promise<void> {
   const logon = page.getByRole('region', { name: 'Welcome to NSDC' });
+  const enter = page.getByRole('region', { name: 'Welcome back' });
   const desktop = page.getByRole('main', { name: 'NSDC desktop' });
 
   await Promise.race([
     logon.waitFor({ state: 'visible', timeout: 8_000 }),
+    enter.waitFor({ state: 'visible', timeout: 8_000 }),
     desktop.waitFor({ state: 'visible', timeout: 8_000 }),
   ]).catch(() => null);
+
+  if (await enter.isVisible().catch(() => false)) {
+    await page.getByRole('button', { name: 'Open environment' }).click();
+    await expect(desktop).toBeVisible();
+    return;
+  }
 
   if (await logon.isVisible().catch(() => false)) {
     await page.getByRole('button', { name: 'Continue as guest' }).click();

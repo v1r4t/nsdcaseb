@@ -33,7 +33,7 @@ test('Continue as guest opens the desktop', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Welcome.txt - Notepad' })).toBeVisible();
 });
 
-test('a session created via registerViaApi skips the logon', async ({ page }) => {
+test('a remembered session on a fresh tab stops at the enter screen', async ({ page }) => {
   // page.request is the browser context's request client, so the session
   // cookie it receives is the one the page sends on its first navigation.
   await registerViaApi(page.request, {
@@ -45,8 +45,21 @@ test('a session created via registerViaApi skips the logon', async ({ page }) =>
 
   await page.goto('/');
 
-  await expect(page.getByRole('main', { name: 'NSDC desktop' })).toBeVisible();
+  const enter = page.getByRole('region', { name: 'Welcome back' });
+  await expect(enter).toBeVisible();
+  await expect(enter.getByRole('heading', { name: 'E2E Logon Member' })).toBeVisible();
+  await expect(page.getByRole('main', { name: 'NSDC desktop' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Welcome to NSDC' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Open environment' }).click();
+
+  await expect(page.getByRole('main', { name: 'NSDC desktop' })).toBeVisible();
+  await expect(enter).toHaveCount(0);
+
+  // Reloading inside the same tab skips the gate.
+  await page.reload();
+  await expect(page.getByRole('main', { name: 'NSDC desktop' })).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByRole('region', { name: 'Welcome back' })).toHaveCount(0);
 });
 
 test('a cold deep link is gated and keeps its target after guest logon', async ({ page }) => {
