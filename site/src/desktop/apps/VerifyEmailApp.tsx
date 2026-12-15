@@ -22,7 +22,7 @@ export default function VerifyEmailApp({ windowId }: { windowId: string }) {
       .then(() => {
         if (active) {
           setState('ok');
-          setMessage('Your email is verified. You can sign in now.');
+          setMessage('Profile verified. You may close this window now.');
         }
       })
       .catch((err: unknown) => {
@@ -56,17 +56,7 @@ export default function VerifyEmailApp({ windowId }: { windowId: string }) {
         </div>
       </div>
       <div className="auth-dialog__buttons">
-        {state === 'ok' ? (
-          <Button
-            className="btn98--default"
-            onClick={() => {
-              closeAndSync(windowId);
-              navigate('/login', { replace: true });
-            }}
-          >
-            Sign in
-          </Button>
-        ) : (
+        {state !== 'ok' && (
           <Button
             className="btn98--default"
             onClick={() => {

@@ -39,14 +39,10 @@ export default function VerifyEmail() {
         {status === 'done' && (
           <>
             <h1 className="mt-6 max-w-md font-display text-3xl font-normal leading-[1.05] tracking-tight text-ink sm:mt-8 sm:text-5xl">
-              Email verified
+              Profile verified
             </h1>
             <p className="mt-3 max-w-md text-[15px] leading-relaxed text-quiet sm:mt-4">
-              Your account is active. Sign in to continue.
-            </p>
-            <div className="rule mt-6 max-w-md sm:mt-8" aria-hidden="true" />
-            <p className="mt-4 max-w-md text-sm sm:mt-8">
-              <Link to="/login" className="link inline-flex min-h-11 items-center">Sign in</Link>
+              You may close this window now.
             </p>
           </>
         )}
