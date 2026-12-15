@@ -61,7 +61,7 @@ jobs:
             body=$(jq -n --arg h "$host" --arg z "$ZONE" --arg s "$TARGET" \
               '{hostname:$h, service:$s, environment:"production", zone_id:$z}')
             echo "attaching $host to $TARGET"
-            resp=$(curl -sS -X POST "$API/accounts/$ACC/workers/domains" \
+            resp=$(curl -sS -X PUT "$API/accounts/$ACC/workers/domains" \
               -H "$auth" -H 'content-type: application/json' -d "$body")
             if ! echo "$resp" | jq -e '.success == true' >/dev/null; then
               echo "$resp"
