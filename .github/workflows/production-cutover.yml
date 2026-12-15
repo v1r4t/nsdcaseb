@@ -1,0 +1,73 @@
+name: production-cutover
+
+# Manual domain move: attaches nsdcaseb.xyz and www.nsdcaseb.xyz to the
+# production worker `nsdcaseb-site`, detaching them from the old teaser worker
+# if they are still there. Run from Actions -> production-cutover.
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: 'Why this cutover is running'
+        type: string
+        required: true
+        default: 'apex cutover'
+
+permissions:
+  contents: read
+
+jobs:
+  domains:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Attach apex and www to nsdcaseb-site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          ACC=71c1c94f025bff6aaacce3cd9ab795b5
+          ZONE=ba13dfb1c8610b2e888ca08c0aefd526
+          TARGET=nsdcaseb-site
+          API=https://api.cloudflare.com/client/v4
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1
+          fi
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          echo "Reason: ${{ inputs.reason }}"
+
+          list_domains() {
+            curl -sS --fail-with-body "$API/accounts/$ACC/workers/domains" -H "$auth"
+          }
+
+          for host in nsdcaseb.xyz www.nsdcaseb.xyz; do
+            echo "== $host =="
+            list=$(list_domains)
+            id=$(echo "$list" | jq -r --arg h "$host" '.result[]? | select(.hostname == $h) | .id' | head -n1)
+            svc=$(echo "$list" | jq -r --arg h "$host" '.result[]? | select(.hostname == $h) | .service' | head -n1)
+
+            if [ -n "$svc" ] && [ "$svc" != "$TARGET" ]; then
+              echo "detaching $host from $svc"
+              curl -sS --fail-with-body -X DELETE \
+                "$API/accounts/$ACC/workers/domains/$id" -H "$auth" >/dev/null
+              sleep 3
+              svc=""
+            fi
+
+            if [ "$svc" = "$TARGET" ]; then
+              echo "$host already attached to $TARGET"
+              continue
+            fi
+
+            body=$(jq -n --arg h "$host" --arg z "$ZONE" --arg s "$TARGET" \
+              '{hostname:$h, service:$s, environment:"production", zone_id:$z}')
+            echo "attaching $host to $TARGET"
+            resp=$(curl -sS -X POST "$API/accounts/$ACC/workers/domains" \
+              -H "$auth" -H 'content-type: application/json' -d "$body")
+            if ! echo "$resp" | jq -e '.success == true' >/dev/null; then
+              echo "$resp"
+              exit 1
+            fi
+          done
+
+          echo "== domains now =="
+          list_domains | jq -r '.result[] | "\(.hostname) -> \(.service)"'
