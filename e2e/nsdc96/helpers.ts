@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * Boot and the logon gate are both part of the first visit. Tests that target a
@@ -18,4 +18,18 @@ export async function passLogonIfShown(page: Page): Promise<void> {
     await page.getByRole('button', { name: 'Continue as guest' }).click();
     await expect(desktop).toBeVisible();
   }
+}
+
+/**
+ * Open the desktop Control Panel window, unlock the 404 door and wait for the
+ * native 98 admin tabs (panels live in an open shadow root under this window).
+ */
+export async function openNativeAdminConsole(page: Page): Promise<Locator> {
+  await page.goto('/admin');
+  await passLogonIfShown(page);
+  const win = page.getByRole('region', { name: 'Control Panel' });
+  await expect(win.getByRole('heading', { name: 'Cannot find file', level: 1 })).toBeVisible();
+  await win.getByRole('button', { name: 'Open admin console' }).click();
+  await expect(win.getByRole('heading', { name: 'Admin dashboard' })).toBeVisible();
+  return win;
 }

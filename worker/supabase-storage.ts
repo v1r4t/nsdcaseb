@@ -154,6 +154,12 @@ export interface PosterVariantUrls {
   full: string;
 }
 
+export interface GalleryVariantUrls extends PosterVariantUrls {
+  /** Encoded widths, capped at the pipeline's breakpoints and never upscaled. */
+  thumbWidth?: number;
+  fullWidth?: number;
+}
+
 /**
  * Variant URLs for an event poster, derived from the stored original's
  * presence.
@@ -190,7 +196,8 @@ export function galleryVariantUrls(
   env: StorageEnv,
   itemId: string,
   url: string | null,
-): PosterVariantUrls | null {
+  width?: number | null,
+): GalleryVariantUrls | null {
   const base = storageBase(env);
   if (!url || !base) return null;
   const keys = galleryKeys(itemId);
@@ -208,8 +215,13 @@ export function galleryVariantUrls(
   }
   if (actualUrl.hostname.toLowerCase() !== configuredUrl.hostname.toLowerCase()) return null;
   if (actualUrl.pathname !== expectedUrl.pathname) return null;
-  return {
+  const variants: GalleryVariantUrls = {
     thumb: storageUrl(env, keys.thumb) as string,
     full: storageUrl(env, keys.full) as string,
   };
+  if (typeof width === 'number' && Number.isInteger(width) && width > 0) {
+    variants.thumbWidth = Math.min(width, 640);
+    variants.fullWidth = Math.min(width, 1600);
+  }
+  return variants;
 }

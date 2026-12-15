@@ -3,7 +3,7 @@ import { Icon } from './icons'
 import MenuBar from './MenuBar'
 import { SWIPE_CLOSE_DURATION, swipeDismissal } from './swipe'
 import { useMediaQuery } from './useMediaQuery'
-import { MIN_HEIGHT, MIN_WIDTH, snapZoneAt, TASKBAR } from './WindowManager'
+import { MIN_HEIGHT, MIN_WIDTH, getWorkArea, snapZoneAt } from './WindowManager'
 
 const HANDLES = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max)
@@ -148,8 +148,12 @@ export default function Window({
     }
     const drag = dragRef.current
     if (!drag) return
-    const viewportWidth = window.innerWidth
-    const viewportHeight = window.innerHeight - TASKBAR
+    const area = getWorkArea()
+    const areaRight = area.x + area.width
+    const areaBottom = area.y + area.height
+    const maxX = areaRight - 96
+    const minY = area.y
+    const maxY = areaBottom - 24
     let dx = event.clientX - drag.pointerX
     let dy = event.clientY - drag.pointerY
 
@@ -162,10 +166,10 @@ export default function Window({
       drag.pointerY = event.clientY
       drag.x = clamp(
         event.clientX - restored.width / 2,
-        -restored.width + 96,
-        viewportWidth - 96,
+        area.x - restored.width + 96,
+        maxX,
       )
-      drag.y = clamp(event.clientY - 10, 0, viewportHeight - 24)
+      drag.y = clamp(event.clientY - 10, minY, maxY)
       drag.width = restored.width
       drag.height = restored.height
       drag.moved = true
@@ -174,17 +178,20 @@ export default function Window({
       onRestoreRect?.(win.id)
     }
 
+    // Use the width after a possible restore so a wider prevRect is not
+    // clamped against the snapped width on the first move.
+    const minX = area.x - drag.width + 96
     if (dx !== 0 || dy !== 0) drag.moved = true
-    const nextX = clamp(drag.x + dx, -drag.width + 96, viewportWidth - 96)
-    const nextY = clamp(drag.y + dy, 0, viewportHeight - 24)
+    const nextX = clamp(drag.x + dx, minX, maxX)
+    const nextY = clamp(drag.y + dy, minY, maxY)
     drag.latest = { x: nextX, y: nextY, width: drag.width, height: drag.height }
 
     // Dialogs do not snap; their centered geometry is their contract.
     const zone = win.dialog
       ? null
-      : snapZoneAt(event.clientX, event.clientY, {
-          width: viewportWidth,
-          height: viewportHeight,
+      : snapZoneAt(event.clientX - area.x, event.clientY - area.y, {
+          width: area.width,
+          height: area.height,
         })
     if (zone !== drag.zone) {
       drag.zone = zone
@@ -274,11 +281,9 @@ export default function Window({
     if (event.shiftKey) {
       const minWidth = app?.minWidth ?? MIN_WIDTH
       const minHeight = app?.minHeight ?? MIN_HEIGHT
-      const maxWidth = Math.max(minWidth, window.innerWidth - win.x)
-      const maxHeight = Math.max(
-        minHeight,
-        window.innerHeight - TASKBAR - win.y,
-      )
+      const area = getWorkArea()
+      const maxWidth = Math.max(minWidth, area.x + area.width - win.x)
+      const maxHeight = Math.max(minHeight, area.y + area.height - win.y)
       const next = { x: win.x, y: win.y, width: win.width, height: win.height }
       if (event.key === 'ArrowLeft') {
         next.width = clamp(next.width - step, minWidth, maxWidth)
@@ -327,24 +332,25 @@ export default function Window({
     const { edge, rect } = resize
     const minWidth = app?.minWidth ?? MIN_WIDTH
     const minHeight = app?.minHeight ?? MIN_HEIGHT
-    const viewportWidth = window.innerWidth
-    const viewportHeight = window.innerHeight - TASKBAR
-    const maxWidth = Math.max(minWidth, viewportWidth - 16)
-    const maxHeight = Math.max(minHeight, viewportHeight - 16)
+    const area = getWorkArea()
+    const areaRight = area.x + area.width
+    const areaBottom = area.y + area.height
+    const maxWidth = Math.max(minWidth, area.width)
+    const maxHeight = Math.max(minHeight, area.height)
     let { x, y, width, height } = rect
 
     if (edge.includes('e')) {
       width = clamp(
         rect.width + dx,
         minWidth,
-        Math.max(minWidth, Math.min(maxWidth, viewportWidth - rect.x)),
+        Math.max(minWidth, Math.min(maxWidth, areaRight - rect.x)),
       )
     } else if (edge.includes('w')) {
       const right = rect.x + rect.width
       width = clamp(
         rect.width - dx,
         minWidth,
-        Math.max(minWidth, Math.min(maxWidth, right)),
+        Math.max(minWidth, Math.min(maxWidth, right - area.x)),
       )
       x = right - width
     }
@@ -353,14 +359,14 @@ export default function Window({
       height = clamp(
         rect.height + dy,
         minHeight,
-        Math.max(minHeight, Math.min(maxHeight, viewportHeight - rect.y)),
+        Math.max(minHeight, Math.min(maxHeight, areaBottom - rect.y)),
       )
     } else if (edge.includes('n')) {
       const bottom = rect.y + rect.height
       height = clamp(
         rect.height - dy,
         minHeight,
-        Math.max(minHeight, Math.min(maxHeight, bottom)),
+        Math.max(minHeight, Math.min(maxHeight, bottom - area.y)),
       )
       y = bottom - height
     }

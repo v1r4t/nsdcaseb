@@ -4,7 +4,6 @@ import { Link, useParams } from 'react-router-dom';
 import {
   ApiError,
   cancelRegistration,
-  downloadEventIcs,
   eventCalendarReady,
   formatEventDate,
   formatEventDateTime,
@@ -14,6 +13,7 @@ import {
   registerForEvent,
 } from '../lib/events';
 import type { EventDetail, RegistrationStatus } from '../lib/events';
+import { buildIcs, icsFilename } from '../lib/ics';
 import { listProjects } from '../lib/projects';
 import type { Project } from '../lib/projects';
 import { useAuth } from '../lib/auth';
@@ -193,7 +193,26 @@ export default function EventDetailPage() {
 
   function handleAddToCalendar() {
     if (!event) return;
-    downloadEventIcs(event);
+    setError(null);
+    try {
+      const content = buildIcs(event);
+      if (typeof document === 'undefined' || typeof URL.createObjectURL !== 'function') {
+        setError('Calendar downloads are not supported in this browser.');
+        return;
+      }
+      const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = icsFilename(event.title, event.starts_at);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      // Give the click a tick to start before releasing the object URL.
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch {
+      setError('Could not create a calendar file for this event.');
+    }
   }
 
   if (error && !event) {

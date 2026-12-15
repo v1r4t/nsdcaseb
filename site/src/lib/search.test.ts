@@ -521,7 +521,7 @@ describe('ensureRemoteIndex', () => {
     expect(index.some((i) => i.id === 'media-item-a1-i2')).toBe(false);
   });
 
-  it('a failing source contributes nothing and the promise never rejects', async () => {
+  it('a failing source contributes nothing while other sources still resolve', async () => {
     vi.stubGlobal(
       'fetch',
       async (input: string | URL | Request): Promise<Response> => {
@@ -541,6 +541,34 @@ describe('ensureRemoteIndex', () => {
     expect(index.some((i) => i.domain === 'projects')).toBe(true);
     expect(index.some((i) => i.domain === 'people')).toBe(true);
     expect(index.some((i) => i.domain === 'media')).toBe(true);
+  });
+
+  it('rejects when every remote source fails and can be retried later', async () => {
+    const failingFetch = vi.fn(async () => {
+      throw new Error('offline');
+    });
+    vi.stubGlobal('fetch', failingFetch);
+    await expect(ensureRemoteIndex()).rejects.toThrow('Search index unavailable');
+    expect(failingFetch).toHaveBeenCalledTimes(4);
+
+    // The failed attempt is not cached, so a later call succeeds after recovery.
+    vi.stubGlobal('fetch', jsonResponder(respondAll));
+    const index = await ensureRemoteIndex();
+    expect(index.length).toBeGreaterThan(0);
+  });
+
+  it('treats failed HTTP responses from every source as total failure', async () => {
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        ({
+          ok: false,
+          status: 503,
+          text: async () => '',
+          json: async () => null,
+        }) as Response,
+    );
+    await expect(ensureRemoteIndex()).rejects.toThrow('Search index unavailable');
   });
 
   it('caches the remote index across calls', async () => {

@@ -5,6 +5,8 @@ import {
   escapeIcsText,
   foldIcsLine,
   googleCalendarUrl,
+  icsFilename,
+  isValidIcsRange,
 } from './ics';
 import type { AllDayIcsEvent, IcsEvent } from './ics';
 
@@ -112,6 +114,42 @@ describe('buildIcs', () => {
 
   it('foldIcsLine leaves short lines untouched', () => {
     expect(foldIcsLine('SUMMARY:short')).toBe('SUMMARY:short');
+  });
+});
+
+describe('isValidIcsRange', () => {
+  it('accepts strictly parseable and increasing ranges', () => {
+    expect(isValidIcsRange('2026-03-26T12:30:00Z', '2026-03-26T14:30:00Z')).toBe(true);
+    expect(isValidIcsRange('2026-03-26T18:00:00+05:30', '2026-03-26T20:00:00+05:30')).toBe(true);
+  });
+
+  it('rejects malformed, overflow, equal and reversed ranges', () => {
+    expect(isValidIcsRange('2030-06-01T10:00Z', '2030-06-01T12:00:00Z')).toBe(false);
+    expect(isValidIcsRange('2026-02-30T10:00:00Z', '2026-03-02T12:00:00Z')).toBe(false);
+    expect(isValidIcsRange('2026-03-26T12:30:00Z', '2026-03-26T12:30:00Z')).toBe(false);
+    expect(isValidIcsRange('2026-03-26T14:30:00Z', '2026-03-26T12:30:00Z')).toBe(false);
+  });
+});
+
+describe('icsFilename', () => {
+  it('slugifies the title and uses the event date prefix', () => {
+    expect(icsFilename('Hack night', '2026-03-26T18:00:00+05:30')).toBe(
+      'hack-night-2026-03-26.ics',
+    );
+  });
+
+  it('strips unsafe characters, trims dashes and caps the slug at 60 chars', () => {
+    expect(icsFilename('  AI, ML & C++ / Talk!  ', '2026-03-26T10:00:00Z')).toBe(
+      'ai-ml-c-talk-2026-03-26.ics',
+    );
+    expect(icsFilename('A'.repeat(80), '2026-03-26T10:00:00Z')).toBe(
+      `${'a'.repeat(60)}-2026-03-26.ics`,
+    );
+  });
+
+  it('falls back to event for an empty slug or invalid date', () => {
+    expect(icsFilename('!!!', '2026-03-26')).toBe('event-2026-03-26.ics');
+    expect(icsFilename('Hack night', 'not-a-date')).toBe('hack-night-event.ics');
   });
 });
 

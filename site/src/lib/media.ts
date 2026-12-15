@@ -6,7 +6,13 @@
  * points at an external https URL, videos at YouTube.
  */
 
+import { GALLERY_FULL_WIDTH, GALLERY_THUMB_WIDTH } from './image-variants';
 import type { GalleryVariantUrls } from './image-variants';
+import { ApiError, errorCode, xhrUpload } from './xhr-upload';
+import type { UploadOptions } from './xhr-upload';
+
+export { ApiError };
+export type { UploadOptions };
 
 export type MediaType = 'image' | 'video';
 
@@ -17,6 +23,9 @@ export interface MediaItem {
   title: string;
   caption: string;
   sort_order: number;
+  /** Original pixel dimensions, when the upload reported them. */
+  width?: number;
+  height?: number;
   /** Upload-pipeline WebP derivatives; absent for URL-based and legacy items. */
   variants?: GalleryVariantUrls | null;
 }
@@ -47,6 +56,52 @@ export interface ArchiveSlide {
   variants?: GalleryVariantUrls | null;
 }
 
+function positiveDimension(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  const rounded = Math.round(value);
+  return Number.isInteger(rounded) && rounded > 0 ? rounded : undefined;
+}
+
+function normalizeVariants(
+  variants: GalleryVariantUrls | null | undefined,
+  width: number | undefined,
+  height: number | undefined,
+): GalleryVariantUrls | null | undefined {
+  if (variants === null) return null;
+  if (variants === undefined) return undefined;
+  const out: GalleryVariantUrls = { thumb: variants.thumb, full: variants.full };
+  const variantWidth = positiveDimension(variants.width) ?? width;
+  const variantHeight = positiveDimension(variants.height) ?? height;
+  if (variantWidth !== undefined) out.width = variantWidth;
+  if (variantHeight !== undefined) out.height = variantHeight;
+  const thumbWidth = positiveDimension(variants.thumbWidth)
+    ?? (variantWidth !== undefined ? Math.min(variantWidth, GALLERY_THUMB_WIDTH) : undefined);
+  const fullWidth = positiveDimension(variants.fullWidth)
+    ?? (variantWidth !== undefined ? Math.min(variantWidth, GALLERY_FULL_WIDTH) : undefined);
+  if (thumbWidth !== undefined) out.thumbWidth = thumbWidth;
+  if (fullWidth !== undefined) out.fullWidth = fullWidth;
+  const thumbHeight = positiveDimension(variants.thumbHeight);
+  const fullHeight = positiveDimension(variants.fullHeight);
+  if (thumbHeight !== undefined) out.thumbHeight = thumbHeight;
+  if (fullHeight !== undefined) out.fullHeight = fullHeight;
+  return out;
+}
+
+/** Fold API width/height and variant metadata into the shape Photo consumes. */
+export function normalizeMediaItem(item: MediaItem): MediaItem {
+  const width = positiveDimension(item.width) ?? positiveDimension(item.variants?.width);
+  const height = positiveDimension(item.height) ?? positiveDimension(item.variants?.height);
+  const normalized: MediaItem = { ...item };
+  if (width !== undefined) normalized.width = width;
+  else delete normalized.width;
+  if (height !== undefined) normalized.height = height;
+  else delete normalized.height;
+  const variants = normalizeVariants(item.variants, width, height);
+  if (variants === undefined) delete normalized.variants;
+  else normalized.variants = variants;
+  return normalized;
+}
+
 /**
  * Flatten albums into carousel slides, keeping at most `perAlbum` images per
  * event/album (owner's current archive policy: six photos per event). Videos
@@ -56,8 +111,9 @@ export function archiveSlides(albums: MediaAlbum[], perAlbum = 6): ArchiveSlide[
   const slides: ArchiveSlide[] = [];
   for (const album of albums) {
     let taken = 0;
-    for (const item of album.items ?? []) {
+    for (const rawItem of album.items ?? []) {
       if (taken >= perAlbum) break;
+      const item = normalizeMediaItem(rawItem);
       if (item.type !== 'image') continue;
       if (typeof item.url !== 'string' || item.url.length === 0) continue;
       slides.push({
@@ -115,6 +171,9 @@ export interface ItemInput {
 export interface GalleryPhotoVariants {
   thumb: string;
   full: string;
+  /** Encoded widths when the worker knows the original dimensions. */
+  thumbWidth?: number;
+  fullWidth?: number;
 }
 
 /** Response of the multipart item create/update endpoints. */
@@ -130,6 +189,9 @@ export interface ItemPhotoInput {
   title?: string;
   caption?: string;
   sort_order?: number;
+  /** Original pixel dimensions, appended when known. */
+  width?: number;
+  height?: number;
 }
 
 /** Browser-generated photo bytes for the multipart item endpoints. */
@@ -151,23 +213,6 @@ export interface ItemPatch {
   sort_order?: number;
 }
 
-/** Every failure surfaces as an ApiError, so callers can branch on `.error`. */
-export class ApiError extends Error {
-  readonly status: number;
-  /** Machine code from the `{ error }` envelope, or a client-side fallback. */
-  readonly error: string;
-  /** Raw server body when no `{ error }` envelope was present. */
-  readonly detail?: string;
-
-  constructor(status: number, error: string, detail?: string) {
-    super(error);
-    this.name = 'ApiError';
-    this.status = status;
-    this.error = error;
-    this.detail = detail;
-  }
-}
-
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
 /**
@@ -176,16 +221,6 @@ type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
  * instead of hanging the page forever.
  */
 const REQUEST_TIMEOUT_MS = 15_000;
-
-function errorCode(payload: unknown, status: number): string {
-  if (payload && typeof payload === 'object') {
-    const code = (payload as { error?: unknown }).error;
-    if (typeof code === 'string' && code.length > 0) return code;
-  }
-  if (status === 401) return 'unauthenticated';
-  if (status === 429) return 'rate_limited';
-  return 'request_failed';
-}
 
 async function request<T>(path: string, method: Method = 'GET', body?: unknown): Promise<T> {
   let response: Response;
@@ -215,117 +250,9 @@ async function request<T>(path: string, method: Method = 'GET', body?: unknown):
   return payload as T;
 }
 
-/**
- * Multipart uploads carry a photo up to 10 MB plus variants, so the JSON
- * request timeout is too aggressive. Everything else (credentials, error
- * envelope) matches `request`.
- */
-const UPLOAD_TIMEOUT_MS = 60_000;
-
-export interface UploadOptions {
-  /** Real byte-upload progress 0–100, or null when the browser cannot compute it. */
-  onProgress?: (percent: number | null) => void;
-  /** Fires once every request byte is sent; the server may still be processing. */
-  onUploaded?: () => void;
-  /** Abort the request; rejects with ApiError(0, 'cancelled'). */
-  signal?: AbortSignal;
-}
-
-function uploadError(status: number, raw: string): ApiError {
-  let payload: unknown = null;
-  try {
-    payload = raw.length > 0 ? JSON.parse(raw) : null;
-  } catch {
-    payload = null;
-  }
-  const envelope =
-    payload && typeof payload === 'object' ? (payload as { error?: unknown }).error : undefined;
-  if (typeof envelope === 'string' && envelope.length > 0) return new ApiError(status, envelope);
-  const detail = raw.trim().slice(0, 300);
-  return new ApiError(status, errorCode(payload, status), detail || undefined);
-}
-
-/**
- * XHR (not fetch) so the caller gets real upload progress and can abort an
- * in-flight photo upload. Status/body parsing matches `request`.
- */
-function uploadRequest<T>(
-  path: string,
-  method: 'POST' | 'PATCH',
-  form: FormData,
-  options: UploadOptions = {},
-): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    if (options.signal?.aborted) {
-      reject(new ApiError(0, 'cancelled'));
-      return;
-    }
-    const xhr = new XMLHttpRequest();
-    let settled = false;
-    let lastPercent: number | null = null;
-    let onAbort = (): void => {};
-
-    const finish = (action: () => void): void => {
-      if (settled) return;
-      settled = true;
-      options.signal?.removeEventListener('abort', onAbort);
-      action();
-    };
-    const fail = (err: ApiError): void => finish(() => reject(err));
-    onAbort = (): void => {
-      if (settled) return;
-      xhr.abort();
-      fail(new ApiError(0, 'cancelled'));
-    };
-
-    xhr.open(method, path, true);
-    xhr.withCredentials = true;
-    xhr.timeout = UPLOAD_TIMEOUT_MS;
-    xhr.upload.onprogress = (event) => {
-      if (settled) return;
-      if (event.lengthComputable && event.total > 0) {
-        const percent = Math.max(0, Math.min(100, Math.round((event.loaded / event.total) * 100)));
-        lastPercent = percent;
-        options.onProgress?.(percent);
-      } else {
-        lastPercent = null;
-        options.onProgress?.(null);
-      }
-    };
-    xhr.upload.onload = () => {
-      if (settled) return;
-      // All request bytes are sent even when progress length was unknown.
-      if (lastPercent !== 100) {
-        lastPercent = 100;
-        options.onProgress?.(100);
-      }
-      options.onUploaded?.();
-    };
-    xhr.onerror = () => fail(new ApiError(0, 'network_error'));
-    xhr.ontimeout = () => fail(new ApiError(0, 'network_error'));
-    xhr.onabort = () => fail(new ApiError(0, 'cancelled'));
-    xhr.onload = () => {
-      if (settled) return;
-      if (xhr.status === 0) {
-        fail(new ApiError(0, 'network_error'));
-        return;
-      }
-      const raw = typeof xhr.responseText === 'string' ? xhr.responseText : '';
-      if (xhr.status < 200 || xhr.status >= 300) {
-        fail(uploadError(xhr.status, raw));
-        return;
-      }
-      let payload: unknown = null;
-      try {
-        payload = raw.length > 0 ? JSON.parse(raw) : null;
-      } catch {
-        payload = null;
-      }
-      finish(() => resolve(payload as T));
-    };
-    options.signal?.addEventListener('abort', onAbort);
-    xhr.send(form);
-  });
+function appendDimension(form: FormData, field: 'width' | 'height', value: number | undefined): void {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 20_000) return;
+  form.append(field, String(value));
 }
 
 function appendItemFields(form: FormData, input: ItemPhotoInput): void {
@@ -335,6 +262,8 @@ function appendItemFields(form: FormData, input: ItemPhotoInput): void {
   form.append('caption', input.caption ?? '');
   // Blank/undefined means the server default on create and unchanged on patch.
   if (input.sort_order !== undefined) form.append('sort_order', String(input.sort_order));
+  appendDimension(form, 'width', input.width);
+  appendDimension(form, 'height', input.height);
 }
 
 function appendItemPhoto(form: FormData, files: ItemPhotoFiles): void {
@@ -349,8 +278,16 @@ function appendItemPhoto(form: FormData, files: ItemPhotoFiles): void {
 // Reads ----------------------------------------------------------------------
 
 /** Public: albums ordered by sort_order, each with its items ordered too. */
-export function listMedia(): Promise<MediaListResponse> {
-  return request<MediaListResponse>('/api/media');
+export async function listMedia(): Promise<MediaListResponse> {
+  const res = await request<MediaListResponse>('/api/media');
+  const albums = Array.isArray(res.albums) ? res.albums : [];
+  return {
+    ...res,
+    albums: albums.map((album) => ({
+      ...album,
+      items: Array.isArray(album.items) ? album.items.map(normalizeMediaItem) : [],
+    })),
+  };
 }
 
 // Admin mutations ------------------------------------------------------------
@@ -389,7 +326,7 @@ export function createItemPhoto(
   const form = new FormData();
   appendItemFields(form, input);
   appendItemPhoto(form, files);
-  return uploadRequest<ItemPhotoResponse>('/api/media/items', 'POST', form, options);
+  return xhrUpload<ItemPhotoResponse>('/api/media/items', 'POST', form, options);
 }
 
 /**
@@ -406,7 +343,7 @@ export function updateItemPhoto(
   const form = new FormData();
   appendItemFields(form, input);
   appendItemPhoto(form, files);
-  return uploadRequest<ItemPhotoResponse>(
+  return xhrUpload<ItemPhotoResponse>(
     `/api/media/items/${encodeURIComponent(id)}`,
     'PATCH',
     form,

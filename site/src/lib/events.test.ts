@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
   cancelRegistration,
+  eventCalendarReady,
   eventDateParts,
   formatEventDate,
   formatEventDateTime,
@@ -20,6 +21,7 @@ import {
   registerForEvent,
   toEventLocalInput,
 } from './events';
+import { buildIcs } from './ics';
 
 function jsonResponse(payload: unknown, ok = true, status = 200): Response {
   return {
@@ -152,6 +154,44 @@ describe('admin datetime-local bridge (Asia/Kolkata)', () => {
     expect(fromEventLocalInput('')).toBeNull();
     expect(fromEventLocalInput('2026-02-30T10:00')).toBeNull();
     expect(fromEventLocalInput('2026-10-29T24:00')).toBeNull();
+  });
+});
+
+describe('eventCalendarReady', () => {
+  it('requires parseable, increasing start and end times', () => {
+    expect(
+      eventCalendarReady({
+        starts_at: '2026-03-26T10:00:00Z',
+        ends_at: '2026-03-26T12:00:00Z',
+      }),
+    ).toBe(true);
+    expect(
+      eventCalendarReady({
+        starts_at: '2026-03-26T12:00:00Z',
+        ends_at: '2026-03-26T12:00:00Z',
+      }),
+    ).toBe(false);
+    expect(
+      eventCalendarReady({
+        starts_at: '2026-03-26T14:30:00Z',
+        ends_at: '2026-03-26T12:30:00Z',
+      }),
+    ).toBe(false);
+    expect(eventCalendarReady({ starts_at: 'bad', ends_at: '2026-03-26T12:00:00Z' })).toBe(false);
+    expect(eventCalendarReady({ starts_at: '2026-03-26T10:00:00Z', ends_at: 'bad' })).toBe(false);
+  });
+
+  it('agrees with buildIcs on strict-invalid inputs', () => {
+    const invalidRanges = [
+      ['2030-06-01T10:00Z', '2030-06-01T12:00:00Z'],
+      ['2026-02-30T10:00:00Z', '2026-03-02T12:00:00Z'],
+    ] as const;
+    for (const [starts_at, ends_at] of invalidRanges) {
+      expect(eventCalendarReady({ starts_at, ends_at })).toBe(false);
+      expect(() =>
+        buildIcs({ id: 'evt-1', title: 'Hack night', starts_at, ends_at }),
+      ).toThrow();
+    }
   });
 });
 

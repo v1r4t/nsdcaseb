@@ -17,25 +17,31 @@ export type SnapZone =
 export type PersistedSnapZone = Exclude<SnapZone, 'top'>;
 
 export interface WorkArea {
+  x: number;
+  y: number;
   width: number;
   height: number;
 }
+
+export type SnapArea = Omit<WorkArea, 'x' | 'y'> & { x?: number; y?: number };
 
 export interface SnapMinima {
   minWidth?: number;
   minHeight?: number;
 }
 
+export function getWorkArea(): WorkArea;
+
 export function snapRect(
   zone: SnapZone,
-  area: WorkArea,
+  area: SnapArea,
   minima?: SnapMinima,
 ): WindowRect | null;
 
 export function snapZoneAt(
   x: number,
   y: number,
-  area: WorkArea & { threshold?: number },
+  area: { width: number; height: number; threshold?: number },
 ): SnapZone | null;
 
 export interface WindowRect {

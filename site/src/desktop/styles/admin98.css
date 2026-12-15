@@ -1,0 +1,143 @@
+/* Native 98 chrome for the Control Panel window.
+   Admin panels themselves render inside an open shadow root (see
+   AdminPanelViewport/shadowStyles) so their design CSS stays isolated. */
+
+.admin98 {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--w98-face, #c0c0c0);
+  color: var(--w98-text, #000000);
+  font-family: var(--w98-font, Tahoma, "MS Sans Serif", "Segoe UI", sans-serif);
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.admin98__heading {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 5px 8px 3px;
+}
+
+.admin98__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.admin98__tabs {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0 6px;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+
+.admin98__tab {
+  flex: 0 0 auto;
+  min-height: 23px;
+  padding: 3px 10px 4px;
+  border: 1px solid;
+  border-color: #dfdfdf #000000 #000000 #dfdfdf;
+  box-shadow:
+    inset 1px 1px 0 #ffffff,
+    inset -1px -1px 0 #808080;
+  background: var(--w98-face, #c0c0c0);
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.admin98__tab:focus-visible {
+  outline: 1px dotted #000000;
+  outline-offset: -4px;
+}
+
+.admin98__tab[aria-selected='true'] {
+  position: relative;
+  z-index: 1;
+  margin-bottom: -1px;
+  padding-bottom: 5px;
+  border-bottom-color: var(--w98-face, #c0c0c0);
+  box-shadow: inset 1px 1px 0 #ffffff;
+  font-weight: 700;
+}
+
+.admin98__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 0 4px 4px;
+}
+
+.admin98__panel {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--w98-face, #c0c0c0);
+  border: 1px solid;
+  border-color: var(--w98-shadow, #808080) #ffffff #ffffff var(--w98-shadow, #808080);
+  box-shadow: inset 1px 1px 0 #000000;
+  outline: none;
+}
+
+.admin98__panel:focus-visible {
+  outline: 1px dotted #000000;
+  outline-offset: -4px;
+}
+
+.admin98__viewport {
+  display: block;
+  min-width: 0;
+  min-height: 100%;
+}
+
+.admin98__statusbar {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: 2px 4px 4px;
+}
+
+.admin98__status,
+.admin98__status-meta {
+  min-height: 20px;
+  padding: 2px 6px;
+  border: 1px solid;
+  border-color: var(--w98-shadow, #808080) #ffffff #ffffff var(--w98-shadow, #808080);
+  font-size: 11px;
+  line-height: 1.35;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.admin98__status {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin98__status-meta {
+  flex: none;
+  color: #404040;
+}
+
+@media (max-width: 520px) {
+  .admin98__tabs {
+    padding-inline: 4px;
+  }
+
+  .admin98__tab {
+    padding-inline: 8px;
+  }
+}

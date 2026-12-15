@@ -96,6 +96,17 @@ function parseDate(iso: string): Date {
   return date;
 }
 
+/** True when both instants parse strictly and end is after start. */
+export function isValidIcsRange(startsAt: string, endsAt: string): boolean {
+  try {
+    const starts = parseDate(startsAt);
+    const ends = parseDate(endsAt);
+    return ends.getTime() > starts.getTime();
+  } catch {
+    return false;
+  }
+}
+
 /** Fold at 75 UTF-8 octets, continuing lines with a single leading space. */
 export function foldIcsLine(line: string): string {
   const encoder = new TextEncoder();
@@ -117,6 +128,17 @@ export function foldIcsLine(line: string): string {
   }
   parts.push(current);
   return parts.join('\r\n');
+}
+
+/** `hack-night-2026-03-26.ics`; safe across filesystems. */
+export function icsFilename(title: string, startsAt: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  const day = /^\d{4}-\d{2}-\d{2}/.test(startsAt) ? startsAt.slice(0, 10) : 'event';
+  return `${slug || 'event'}-${day}.ics`;
 }
 
 function eventUrl(event: { id: string; url?: string | null }): string {

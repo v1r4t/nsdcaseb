@@ -5,10 +5,12 @@ import { Icon } from '../os/icons';
 import { Button } from '../os/ui';
 import { useWindowActions } from '../os/useWindowActions';
 import { useWindows } from '../os/WindowManager';
+import AdminConsole from './admin/AdminConsole';
 
 /**
  * `/admin` is still a 404 until the middle zero is clicked. The console itself
- * lives in `admin-console.html` so the complete admin app keeps all nine tabs.
+ * renders natively inside the 98 window, keeping all nine admin tabs. The
+ * standalone `admin-console.html` remains for direct access.
  */
 export default function AdminApp({ windowId }: { windowId: string }) {
   const { user, loading } = useAuth();
@@ -80,13 +82,5 @@ export default function AdminApp({ windowId }: { windowId: string }) {
     );
   }
 
-  return (
-    <div className="admin-app">
-      <iframe
-        className="admin-app__frame"
-        src="/admin-console.html"
-        title="NSDC Control Panel"
-      />
-    </div>
-  );
+  return <AdminConsole />;
 }

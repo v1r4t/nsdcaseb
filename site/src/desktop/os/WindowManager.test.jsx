@@ -1,9 +1,11 @@
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Window from './Window'
+import { SnapPreview } from './WindowLayer'
 import {
   SNAP_THRESHOLD,
   WindowManagerProvider,
+  getWorkArea,
   snapRect,
   snapZoneAt,
   useWindows,
@@ -34,6 +36,28 @@ const wrapper = ({ children }) => (
 const open = (result, appKey) => {
   act(() => result.current.openApp(appKey))
   return result.current.windows.find((win) => win.appKey === appKey)
+}
+
+// jsdom has no layout engine, so custom properties are empty by default.
+// Mock only the root element's computed style to exercise the safe-area math.
+const stubWorkAreaVars = (overrides = {}) => {
+  const native = window.getComputedStyle.bind(window)
+  const values = {
+    '--w98-safe-top': '0px',
+    '--w98-safe-right': '0px',
+    '--w98-safe-bottom': '0px',
+    '--w98-safe-left': '0px',
+    '--w98-taskbar': '30px',
+    ...overrides,
+  }
+  return vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+    if (element === document.documentElement) {
+      return {
+        getPropertyValue: (name) => values[name] ?? '',
+      }
+    }
+    return native(element, pseudo)
+  })
 }
 
 function KeyboardResizeHarness() {
@@ -223,13 +247,13 @@ describe('WindowManager', () => {
       'nsdc.windowRects.v1',
       JSON.stringify({ demo1: { x: 900, y: 600, width: 700, height: 500 } }),
     )
-    vi.stubGlobal('innerWidth', 640)
+    vi.stubGlobal('innerWidth', 800)
     vi.stubGlobal('innerHeight', 480)
 
     const { result } = renderHook(() => useWindows(), { wrapper })
     const win = open(result, 'demo1')
 
-    expect(win).toMatchObject({ x: 8, y: 8, width: 624, height: 434 })
+    expect(win).toMatchObject({ x: 92, y: 8, width: 700, height: 434 })
   })
 
   it('does not restore saved geometry for dialogs', () => {
@@ -542,6 +566,185 @@ describe('snapZoneAt', () => {
   })
 })
 
+describe('safe-area work area', () => {
+  it('falls back to zero insets and a 30px taskbar when CSS vars are absent', () => {
+    vi.stubGlobal('innerWidth', 1024)
+    vi.stubGlobal('innerHeight', 768)
+
+    expect(getWorkArea()).toEqual({ x: 0, y: 0, width: 1024, height: 738 })
+  })
+
+  it('reads safe-area insets and taskbar height from root CSS variables', () => {
+    vi.stubGlobal('innerWidth', 1024)
+    vi.stubGlobal('innerHeight', 768)
+    stubWorkAreaVars({
+      '--w98-safe-top': '20px',
+      '--w98-safe-right': '10px',
+      '--w98-safe-bottom': '8px',
+      '--w98-safe-left': '12px',
+      '--w98-taskbar': '34px',
+    })
+
+    expect(getWorkArea()).toEqual({ x: 12, y: 20, width: 1002, height: 706 })
+  })
+
+  it('renders the snap preview with the same inset work area as the drop', () => {
+    vi.stubGlobal('innerWidth', 1024)
+    vi.stubGlobal('innerHeight', 768)
+    stubWorkAreaVars({
+      '--w98-safe-top': '20px',
+      '--w98-safe-left': '10px',
+    })
+
+    // The left snap is 560px wide (Events' minimum), full work-area height.
+    const { container } = render(
+      <SnapPreview preview={{ zone: 'left', minWidth: 560, minHeight: 340 }} />,
+    )
+    const element = container.querySelector('.snap-preview')
+    const previewRect = {
+      x: Number.parseFloat(element.style.left),
+      y: Number.parseFloat(element.style.top),
+      width: Number.parseFloat(element.style.width),
+      height: Number.parseFloat(element.style.height),
+    }
+    expect(previewRect).toEqual({ x: 10, y: 20, width: 560, height: 718 })
+
+    const { result } = renderHook(() => useWindows(), { wrapper })
+    const win = open(result, 'events')
+    act(() => result.current.snapWindow(win.id, 'left'))
+    const dropped = result.current.windows.find((item) => item.id === win.id)
+
+    expect(previewRect).toEqual({
+      x: dropped.x,
+      y: dropped.y,
+      width: dropped.width,
+      height: dropped.height,
+    })
+  })
+
+  it('snaps, centers dialogs, and clamps inside the inset work area', () => {
+    vi.stubGlobal('innerWidth', 1024)
+    vi.stubGlobal('innerHeight', 768)
+    stubWorkAreaVars({
+      '--w98-safe-top': '20px',
+      '--w98-safe-right': '10px',
+      '--w98-safe-bottom': '8px',
+      '--w98-safe-left': '12px',
+    })
+
+    const { result } = renderHook(() => useWindows(), { wrapper })
+    const win = open(result, 'events')
+
+    act(() => result.current.snapWindow(win.id, 'right'))
+    expect(result.current.windows.find((item) => item.id === win.id)).toMatchObject({
+      x: 454,
+      y: 20,
+      width: 560,
+      height: 710,
+      snap: 'right',
+    })
+
+    const dialog = open(result, 'demoDialog')
+    expect(dialog).toMatchObject({ x: 313, y: 225, width: 400, height: 300 })
+
+    act(() => result.current.moveWindow(win.id, -100, -100))
+    expect(result.current.windows.find((item) => item.id === win.id)).toMatchObject({
+      x: 12,
+      y: 20,
+    })
+
+    act(() =>
+      result.current.setWindowRect(win.id, {
+        x: -50,
+        y: -50,
+        width: 5000,
+        height: 5000,
+      }),
+    )
+    expect(result.current.windows.find((item) => item.id === win.id)).toMatchObject({
+      x: 12,
+      y: 20,
+      width: 1002,
+      height: 710,
+    })
+  })
+})
+
+describe('window restore geometry', () => {
+  const savedRects = () => JSON.parse(window.localStorage.getItem('nsdc.windowRects.v1'))
+
+  it('persists the maximize Restore button rect and never maximize', () => {
+    vi.stubGlobal('innerWidth', 1024)
+    vi.stubGlobal('innerHeight', 768)
+    const { result } = renderHook(() => useWindows(), { wrapper })
+    const win = open(result, 'demo1')
+    const original = { x: 116, y: 40, width: 400, height: 300 }
+
+    act(() => result.current.toggleMaximize(win.id))
+    expect(window.localStorage.getItem('nsdc.windowRects.v1')).toBeNull()
+
+    act(() => result.current.toggleMaximize(win.id))
+    expect(savedRects()).toEqual({ demo1: { ...original, snap: null } })
+
+    act(() => result.current.closeWindow(win.id))
+    const reopened = open(result, 'demo1')
+    expect(reopened).toMatchObject(original)
+  })
+
+  it('clears a stored snap when the maximize Restore button restores', () => {
+    vi.stubGlobal('innerWidth', 1024)
+    vi.stubGlobal('innerHeight', 768)
+    const { result } = renderHook(() => useWindows(), { wrapper })
+    const win = open(result, 'demo3')
+
+    act(() => result.current.snapWindow(win.id, 'right'))
+    expect(savedRects()).toEqual({
+      demo3: { x: 512, y: 0, width: 512, height: 738, snap: 'right' },
+    })
+
+    act(() => result.current.toggleMaximize(win.id))
+    // Maximize itself must not touch storage.
+    expect(savedRects().demo3.snap).toBe('right')
+
+    act(() => result.current.toggleMaximize(win.id))
+    expect(savedRects()).toEqual({
+      demo3: { x: 512, y: 0, width: 512, height: 738, snap: null },
+    })
+  })
+
+  it('reopens a saved full-height normal window without keepInView slack', () => {
+    vi.stubGlobal('innerWidth', 1024)
+    vi.stubGlobal('innerHeight', 768)
+    window.localStorage.setItem(
+      'nsdc.windowRects.v1',
+      JSON.stringify({ events: { x: 40, y: 0, width: 700, height: 738 } }),
+    )
+
+    const { result } = renderHook(() => useWindows(), { wrapper })
+    const win = open(result, 'events')
+
+    expect(win).toMatchObject({ x: 40, y: 0, width: 700, height: 738 })
+  })
+
+  it('allows setWindowRect to reach the full work area', () => {
+    vi.stubGlobal('innerWidth', 1024)
+    vi.stubGlobal('innerHeight', 768)
+    const { result } = renderHook(() => useWindows(), { wrapper })
+    const win = open(result, 'demo1')
+
+    act(() =>
+      result.current.setWindowRect(win.id, { x: 0, y: 0, width: 1024, height: 738 }),
+    )
+
+    expect(result.current.windows[0]).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 1024,
+      height: 738,
+    })
+  })
+})
+
 describe('WindowManager snapping', () => {
   const savedRects = () => JSON.parse(window.localStorage.getItem('nsdc.windowRects.v1'))
 
@@ -655,12 +858,12 @@ describe('WindowManager snapping', () => {
     act(() => result.current.moveWindow(win.id, 900, 400))
     act(() => result.current.toggleMaximize(win.id))
 
-    vi.stubGlobal('innerWidth', 640)
+    vi.stubGlobal('innerWidth', 800)
     vi.stubGlobal('innerHeight', 480)
     act(() => result.current.toggleMaximize(win.id))
 
     expect(result.current.windows[0]).toMatchObject({
-      x: 240,
+      x: 400,
       y: 150,
       width: 400,
       height: 300,
@@ -847,12 +1050,12 @@ describe('WindowManager snapping', () => {
     act(() => result.current.moveWindow(win.id, 900, 400))
     act(() => result.current.toggleMaximize(win.id))
 
-    vi.stubGlobal('innerWidth', 640)
+    vi.stubGlobal('innerWidth', 800)
     vi.stubGlobal('innerHeight', 480)
     act(() => result.current.restoreWindowRect(win.id))
 
     expect(result.current.windows[0]).toMatchObject({
-      x: 240,
+      x: 400,
       y: 150,
       width: 400,
       height: 300,

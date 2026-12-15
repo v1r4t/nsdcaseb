@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, archiveSlides, createItemPhoto } from './media';
+import { ApiError, archiveSlides, createItemPhoto, listMedia, updateItemPhoto } from './media';
 import type { MediaAlbum } from './media';
 
 function album(overrides: Partial<MediaAlbum> = {}): MediaAlbum {
@@ -70,6 +70,115 @@ describe('archiveSlides', () => {
     const [slide] = archiveSlides([album({ items: [image('p1')] })]);
     expect(slide.variants).toBeNull();
   });
+
+  it('folds item width and height into slide variants', () => {
+    const [slide] = archiveSlides([
+      album({
+        items: [
+          {
+            ...image('p1', 'https://cdn.example/gallery/p1/photo.webp', {
+              thumb: 'https://cdn.example/t.webp',
+              full: 'https://cdn.example/f.webp',
+            }),
+            width: 3200,
+            height: 1800,
+          },
+        ],
+      }),
+    ]);
+    expect(slide.variants).toEqual({
+      thumb: 'https://cdn.example/t.webp',
+      full: 'https://cdn.example/f.webp',
+      width: 3200,
+      height: 1800,
+      thumbWidth: 640,
+      fullWidth: 1600,
+    });
+  });
+});
+
+describe('listMedia dimension mapping', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('normalises API width/height and variant widths onto items and variants', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          albums: [
+            {
+              id: 'a1',
+              title: 'Album',
+              description: '',
+              cover_url: null,
+              event_id: null,
+              sort_order: 0,
+              items: [
+                {
+                  id: 'big',
+                  type: 'image',
+                  url: 'https://cdn.example/gallery/big/photo.webp',
+                  title: 'Big',
+                  caption: '',
+                  sort_order: 0,
+                  width: 3200,
+                  height: 1800,
+                  variants: { thumb: 't', full: 'f' },
+                },
+                {
+                  id: 'small',
+                  type: 'image',
+                  url: 'https://cdn.example/gallery/small/photo.webp',
+                  title: 'Small',
+                  caption: '',
+                  sort_order: 1,
+                  width: 480,
+                  height: 320,
+                  variants: { thumb: 'st', full: 'sf', thumbWidth: 480, fullWidth: 480 },
+                },
+                {
+                  id: 'legacy',
+                  type: 'image',
+                  url: 'https://example.com/legacy.jpg',
+                  title: 'Legacy',
+                  caption: '',
+                  sort_order: 2,
+                },
+              ],
+            },
+          ],
+        }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await listMedia();
+    expect(fetchMock).toHaveBeenCalledWith('/api/media', expect.objectContaining({ method: 'GET' }));
+    const [big, small, legacy] = res.albums[0].items;
+    expect(big.width).toBe(3200);
+    expect(big.height).toBe(1800);
+    expect(big.variants).toEqual({
+      thumb: 't',
+      full: 'f',
+      width: 3200,
+      height: 1800,
+      thumbWidth: 640,
+      fullWidth: 1600,
+    });
+    expect(small.variants).toEqual({
+      thumb: 'st',
+      full: 'sf',
+      width: 480,
+      height: 320,
+      thumbWidth: 480,
+      fullWidth: 480,
+    });
+    expect(legacy.variants).toBeUndefined();
+    expect('width' in legacy).toBe(false);
+    expect('height' in legacy).toBe(false);
+  });
 });
 
 type ProgressHandler = ((event: {
@@ -87,6 +196,7 @@ class FakeXHR {
   status = 0;
   responseText = '';
   aborted = false;
+  body: unknown = null;
   upload: { onprogress: ProgressHandler; onload: (() => void) | null } = {
     onprogress: null,
     onload: null,
@@ -105,7 +215,9 @@ class FakeXHR {
     this.url = url;
   }
 
-  send(): void {}
+  send(body?: unknown): void {
+    this.body = body;
+  }
 
   abort(): void {
     this.aborted = true;
@@ -227,5 +339,52 @@ describe('media upload transport', () => {
     const xhr = FakeXHR.instances[0];
     xhr.ontimeout?.();
     await expect(pending).rejects.toMatchObject({ status: 0, error: 'network_error' });
+  });
+
+  it('appends width and height to the multipart form for create and update', async () => {
+    installFakeXhr();
+    const create = createItemPhoto(
+      { album_id: 'a1', width: 3200, height: 1800 },
+      { photo: photoFile() },
+    );
+    const createXhr = FakeXHR.instances[0];
+    const createForm = createXhr.body as FormData;
+    expect(createForm.get('width')).toBe('3200');
+    expect(createForm.get('height')).toBe('1800');
+    createXhr.status = 201;
+    createXhr.responseText = JSON.stringify({ id: 'i', url: 'u', variants: null });
+    createXhr.onload?.();
+    await create;
+
+    const update = updateItemPhoto(
+      'item-1',
+      { album_id: 'a1', width: 640, height: 480 },
+      { photo: photoFile() },
+    );
+    const updateXhr = FakeXHR.instances[1];
+    const updateForm = updateXhr.body as FormData;
+    expect(updateXhr.method).toBe('PATCH');
+    expect(updateForm.get('width')).toBe('640');
+    expect(updateForm.get('height')).toBe('480');
+    updateXhr.status = 200;
+    updateXhr.responseText = JSON.stringify({ id: 'item-1', url: 'u', variants: null });
+    updateXhr.onload?.();
+    await update;
+  });
+
+  it('omits invalid or unknown dimensions from the multipart form', async () => {
+    installFakeXhr();
+    const pending = createItemPhoto(
+      { album_id: 'a1', width: 0, height: 20_001 },
+      { photo: photoFile() },
+    );
+    const form = FakeXHR.instances[0].body as FormData;
+    expect(form.has('width')).toBe(false);
+    expect(form.has('height')).toBe(false);
+    const xhr = FakeXHR.instances[0];
+    xhr.status = 201;
+    xhr.responseText = JSON.stringify({ id: 'i', url: 'u', variants: null });
+    xhr.onload?.();
+    await pending;
   });
 });

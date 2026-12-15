@@ -4,7 +4,7 @@
  * Static pages resolve synchronously via `buildStaticIndex()`. Events,
  * projects, people and media are fetched lazily the first time the palette
  * opens (never on page load) through `ensureRemoteIndex()`, cached in module
- * state, and a failing source simply contributes nothing.
+ * state. A failing source contributes nothing; total failure rejects.
  *
  * The matcher is dependency-free: a case-insensitive subsequence match over
  * the label, sublabel and any extra keywords. Exact title/role matches rank
@@ -13,7 +13,7 @@
  * hits in both the label and its metadata line.
  */
 
-import { fetchContent } from './content';
+import { loadContent } from './content';
 import { formatEventDate, listEvents } from './events';
 import type { EventSummary } from './events';
 import { listMedia } from './media';
@@ -232,9 +232,11 @@ async function loadProjectItems(): Promise<SearchItem[]> {
 }
 
 async function loadPeopleItems(): Promise<SearchItem[]> {
-  // fetchContent() never rejects (falls back to placeholder copy), but a
-  // failing source must never block the palette, so guard regardless.
-  const content = await fetchContent();
+  // loadContent() never rejects, but reports when it fell back to baked-in
+  // placeholder copy. Treat that as a source failure so an offline content API
+  // cannot disguise a dead remote index as live people results.
+  const { content, fallback } = await loadContent();
+  if (fallback) throw new Error('content_unavailable');
   return content.bearers.map((bearer) => ({
     id: `person-${bearer.id}`,
     domain: 'people' as const,
@@ -288,12 +290,18 @@ async function loadMediaItems(): Promise<SearchItem[]> {
   return items;
 }
 
+interface SourceResult {
+  items: SearchItem[];
+  failed: boolean;
+}
+
 /** One loader per source so a single failure cannot take down the others. */
-async function loadSource(loader: () => Promise<SearchItem[]>): Promise<SearchItem[]> {
+async function loadSource(loader: () => Promise<SearchItem[]>): Promise<SourceResult> {
   try {
-    return await loader();
+    const items = await loader();
+    return { items: Array.isArray(items) ? items : [], failed: false };
   } catch {
-    return [];
+    return { items: [], failed: true };
   }
 }
 
@@ -301,27 +309,30 @@ let remoteCache: SearchItem[] | null = null;
 let inflight: Promise<SearchItem[]> | null = null;
 
 /**
- * Fetch events + projects + people + media once, cache in module state,
- * resolve to `[]` per failed source. Never rejects.
+ * Fetch events + projects + people + media once and cache in module state.
+ * A failed source contributes nothing; the promise only rejects when every
+ * source fails, so callers can distinguish an empty index from total outage.
+ * A rejected request is not cached and can be retried by the next call.
  */
 export function ensureRemoteIndex(): Promise<SearchItem[]> {
   if (remoteCache) return Promise.resolve(remoteCache);
   if (inflight) return inflight;
-  inflight = Promise.all([
+  const request = Promise.all([
     loadSource(loadEventItems),
     loadSource(loadProjectItems),
     loadSource(loadPeopleItems),
     loadSource(loadMediaItems),
-  ])
-    .then(([events, projects, people, media]) => {
-      remoteCache = [...events, ...projects, ...people, ...media];
-      return remoteCache;
-    })
-    .catch(() => {
-      // Unreachable in practice (loadSource never rejects); keep the contract.
-      remoteCache = [];
-      return remoteCache;
-    });
+  ]).then((sources) => {
+    if (sources.every((source) => source.failed)) {
+      throw new Error('Search index unavailable');
+    }
+    remoteCache = sources.flatMap((source) => source.items);
+    return remoteCache;
+  });
+  inflight = request.catch((error) => {
+    inflight = null;
+    throw error;
+  });
   return inflight;
 }
 

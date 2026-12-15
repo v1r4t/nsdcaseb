@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -344,6 +344,71 @@ describe('AdminMedia upload feedback', () => {
     await waitFor(() =>
       expect(screen.queryByLabelText('Photo upload status')).not.toBeInTheDocument(),
     );
+  });
+
+  it('includes prepared photo dimensions on create uploads', async () => {
+    const user = userEvent.setup();
+    const source = makePhoto('dims.jpg');
+    prepareGalleryPhoto.mockResolvedValue({ ...preparedUpload(source), width: 3200, height: 1800 });
+
+    await renderMedia();
+    await user.upload(screen.getByLabelText('Photo'), source);
+    submitItemForm();
+    await waitFor(() => expect(createItemPhoto).toHaveBeenCalledTimes(1));
+    expect(createItemPhoto.mock.calls[0][0]).toMatchObject({
+      album_id: 'a1',
+      width: 3200,
+      height: 1800,
+    });
+    expect(await screen.findByText('Done')).toBeInTheDocument();
+  });
+
+  it('includes prepared photo dimensions when replacing a photo on edit', async () => {
+    const user = userEvent.setup();
+    const source = makePhoto('replacement-dims.jpg');
+    prepareGalleryPhoto.mockResolvedValue({ ...preparedUpload(source), width: 1200, height: 800 });
+    listMedia.mockResolvedValue({
+      albums: [
+        {
+          ...albums[0],
+          items: [
+            {
+              id: 'item-1',
+              type: 'image',
+              url: 'https://cdn.example/item-1.webp',
+              title: 'Existing',
+              caption: '',
+              sort_order: 0,
+              variants: null,
+            },
+          ],
+        },
+        albums[1],
+      ],
+    });
+    updateItemPhoto.mockResolvedValue({
+      id: 'item-1',
+      url: 'https://cdn.example/item-1.webp',
+      variants: null,
+    });
+
+    await renderMedia();
+    const row = screen.getByText(/Existing/).closest('li');
+    if (!row) throw new Error('missing item row');
+    await user.click(within(row).getByRole('button', { name: 'Edit' }));
+    await user.upload(screen.getByLabelText('Replacement photo'), source);
+    const form = screen.getByRole('button', { name: 'Save item' }).closest('form');
+    if (!form) throw new Error('missing item form');
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(updateItemPhoto).toHaveBeenCalledTimes(1));
+    expect(updateItemPhoto.mock.calls[0][0]).toBe('item-1');
+    expect(updateItemPhoto.mock.calls[0][1]).toMatchObject({
+      album_id: 'a1',
+      width: 1200,
+      height: 800,
+    });
+    expect(await screen.findByText('Done')).toBeInTheDocument();
   });
 
   it('aborts an in-flight upload and releases shared busy on unmount', async () => {

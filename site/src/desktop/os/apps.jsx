@@ -94,6 +94,7 @@ const AdminApp = lazyApp(() => import('../apps/AdminApp'))
 const ArchiveApp = lazyApp(() => import('../apps/ArchiveApp'))
 const EventDetailApp = lazyApp(() => import('../apps/EventDetailApp'))
 const EventsApp = lazyApp(() => import('../apps/EventsApp'))
+const FindApp = lazyApp(() => import('../apps/FindApp'))
 const MyComputerApp = lazyApp(() => import('../apps/MyComputerApp'))
 const PhotoViewerApp = lazyApp(() => import('../apps/PhotoViewerApp'))
 const ProjectDetailApp = lazyApp(() => import('../apps/ProjectDetailApp'))
@@ -190,6 +191,17 @@ export const apps = {
     minWidth: 360,
     minHeight: 280,
     Component: MyComputerApp,
+    menus: systemMenus,
+  },
+  find: {
+    title: 'Find: All Files',
+    icon: 'search',
+    route: null,
+    width: 560,
+    height: 480,
+    minWidth: 320,
+    minHeight: 280,
+    Component: FindApp,
     menus: systemMenus,
   },
   about: {

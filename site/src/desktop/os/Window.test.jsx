@@ -4,8 +4,42 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import Window from './Window'
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
+
+// Mock only the root element's custom properties so the work-area helper sees
+// safe-area insets the way a notched device exposes them.
+const stubWorkAreaVars = (overrides = {}) => {
+  const native = window.getComputedStyle.bind(window)
+  const values = {
+    '--w98-safe-top': '0px',
+    '--w98-safe-right': '0px',
+    '--w98-safe-bottom': '0px',
+    '--w98-safe-left': '0px',
+    '--w98-taskbar': '30px',
+    ...overrides,
+  }
+  return vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+    if (element === document.documentElement) {
+      return {
+        getPropertyValue: (name) => values[name] ?? '',
+      }
+    }
+    return native(element, pseudo)
+  })
+}
+
+const stubInsetWorkArea = () => {
+  vi.stubGlobal('innerWidth', 1024)
+  vi.stubGlobal('innerHeight', 768)
+  stubWorkAreaVars({
+    '--w98-safe-top': '20px',
+    '--w98-safe-right': '10px',
+    '--w98-safe-bottom': '8px',
+    '--w98-safe-left': '12px',
+  })
+}
 
 const windowRecord = {
   id: 'w1',
@@ -408,6 +442,39 @@ describe('Window', () => {
     )
   })
 
+  it('uses the restored width for the first drag bounds after a snap restore', () => {
+    const onMove = vi.fn()
+    const onRestoreRect = vi.fn()
+
+    render(
+      <Window
+        win={{
+          ...windowRecord,
+          x: 0,
+          y: 0,
+          width: 400,
+          height: 738,
+          snap: 'left',
+          prevRect: { x: 40, y: 40, width: 900, height: 300 },
+        }}
+        app={app}
+        active
+        onMove={onMove}
+        onRestoreRect={onRestoreRect}
+      >
+        hello window
+      </Window>,
+    )
+
+    const titlebar = screen.getByText('Demo - Notepad').closest('.window__titlebar')
+    fireEvent.pointerDown(titlebar, { button: 0, pointerId: 41, clientX: 50, clientY: 100 })
+    fireEvent.pointerMove(titlebar, { pointerId: 41, clientX: 60, clientY: 100 })
+
+    expect(onRestoreRect).toHaveBeenCalledWith('w1')
+    // 60 - 900/2 = -390; the old 400px snap width would have clamped to -304.
+    expect(onMove).toHaveBeenLastCalledWith('w1', -390, 90)
+  })
+
   it('restores a maximized window when its title bar is dragged', () => {
     const onMove = vi.fn()
     const onRestoreRect = vi.fn()
@@ -604,6 +671,138 @@ describe('Window', () => {
       { x: 40, y: 40, width: 980, height: 698 },
       { fill: true },
     )
+  })
+
+  it('bounds drags to the safe-area work area', () => {
+    stubInsetWorkArea()
+    const onMove = vi.fn()
+
+    renderWindow({ onMove })
+    const titlebar = screen.getByText('Demo - Notepad').closest('.window__titlebar')
+
+    fireEvent.pointerDown(titlebar, { button: 0, pointerId: 31, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(titlebar, { pointerId: 31, clientX: 3000, clientY: 3000 })
+
+    // Work area is x12 y20 w1002 h710: right keeps 96px of title bar, bottom 24px.
+    expect(onMove).toHaveBeenLastCalledWith('w1', 918, 706)
+  })
+
+  it('bounds pointer resizes to the safe-area work area', () => {
+    stubInsetWorkArea()
+    const onResize = vi.fn()
+    const { container } = renderWindow({ onResize })
+    const southEast = getHandle(container, 'se')
+
+    fireEvent.pointerDown(southEast, {
+      button: 0,
+      pointerId: 32,
+      clientX: 460,
+      clientY: 340,
+    })
+    fireEvent.pointerMove(southEast, {
+      pointerId: 32,
+      clientX: 3000,
+      clientY: 3000,
+    })
+
+    expect(onResize).toHaveBeenLastCalledWith('w1', {
+      x: 40,
+      y: 40,
+      width: 974,
+      height: 690,
+    })
+  })
+
+  it('bounds keyboard resizes to the safe-area work area', () => {
+    stubInsetWorkArea()
+    const onResize = vi.fn()
+    const onCommitRect = vi.fn()
+
+    render(
+      <Window
+        win={{ ...windowRecord, x: 100, y: 100, width: 900, height: 620 }}
+        app={app}
+        active
+        onResize={onResize}
+        onCommitRect={onCommitRect}
+      >
+        hello window
+      </Window>,
+    )
+    const titlebar = screen.getByText('Demo - Notepad').closest('.window__titlebar')
+    titlebar.focus()
+
+    fireEvent.keyDown(titlebar, { key: 'ArrowRight', shiftKey: true })
+    expect(onResize).toHaveBeenLastCalledWith('w1', {
+      x: 100,
+      y: 100,
+      width: 914,
+      height: 620,
+    })
+
+    fireEvent.keyDown(titlebar, { key: 'ArrowDown', shiftKey: true })
+    expect(onResize).toHaveBeenLastCalledWith('w1', {
+      x: 100,
+      y: 100,
+      width: 900,
+      height: 630,
+    })
+  })
+
+  it('keeps a full-height window at work-area height on its first vertical resize', () => {
+    vi.stubGlobal('innerWidth', 1024)
+    vi.stubGlobal('innerHeight', 768)
+    const onResize = vi.fn()
+
+    render(
+      <Window
+        win={{ ...windowRecord, x: 40, y: 0, width: 420, height: 738 }}
+        app={app}
+        active
+        onResize={onResize}
+      >
+        hello window
+      </Window>,
+    )
+    const south = getHandle(document.body, 's')
+
+    fireEvent.pointerDown(south, { button: 0, pointerId: 33, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(south, { pointerId: 33, clientX: 100, clientY: 120 })
+
+    expect(onResize).toHaveBeenLastCalledWith('w1', {
+      x: 40,
+      y: 0,
+      width: 420,
+      height: 738,
+    })
+  })
+
+  it('keeps a full-width window at work-area width on its first horizontal resize', () => {
+    vi.stubGlobal('innerWidth', 1024)
+    vi.stubGlobal('innerHeight', 768)
+    const onResize = vi.fn()
+
+    render(
+      <Window
+        win={{ ...windowRecord, x: 0, y: 40, width: 1024, height: 300 }}
+        app={app}
+        active
+        onResize={onResize}
+      >
+        hello window
+      </Window>,
+    )
+    const east = getHandle(document.body, 'e')
+
+    fireEvent.pointerDown(east, { button: 0, pointerId: 34, clientX: 500, clientY: 100 })
+    fireEvent.pointerMove(east, { pointerId: 34, clientX: 600, clientY: 100 })
+
+    expect(onResize).toHaveBeenLastCalledWith('w1', {
+      x: 0,
+      y: 40,
+      width: 1024,
+      height: 300,
+    })
   })
 
   it('uses pointerup coordinates when no final pointermove arrives', async () => {

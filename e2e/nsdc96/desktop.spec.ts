@@ -219,6 +219,5 @@ test('right-edge snap respects the Events minimum width', async ({ page }) => {
 
   // Preview and drop share the min-aware helper, so they agree exactly.
   const snapped = await windowRect(win);
-  expect(snapped.width).toBeGreaterThanOrEqual(560);
-  expect(snapped.x + snapped.width).toBeLessThanOrEqual(1024);
+  expect(snapped).toEqual({ x: 464, y: 0, width: 560, height: 738 });
 });

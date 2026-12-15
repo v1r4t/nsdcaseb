@@ -3,19 +3,17 @@ import { useNavigate } from 'react-router-dom'
 import { apps } from './apps'
 import MessageBox from './MessageBox'
 import Window from './Window'
-import { snapRect, TASKBAR, useWindows } from './WindowManager'
+import { getWorkArea, snapRect, useWindows } from './WindowManager'
 import { useWindowActions } from './useWindowActions'
 
 // Rendered at desktop level so it sits behind every window: a translucent 98
 // fill with a bright border, removed the moment the drag ends or cancels.
-// The rect comes from the same helper the drop uses, including app minima.
-function SnapPreview({ preview }) {
+// The rect comes from the same helper and work area the drop uses, including
+// safe-area insets, taskbar height, and app minima.
+export function SnapPreview({ preview }) {
   const rect = snapRect(
     preview.zone,
-    {
-      width: typeof window === 'undefined' ? 0 : window.innerWidth,
-      height: typeof window === 'undefined' ? 0 : window.innerHeight - TASKBAR,
-    },
+    getWorkArea(),
     { minWidth: preview.minWidth, minHeight: preview.minHeight },
   )
   if (!rect) return null

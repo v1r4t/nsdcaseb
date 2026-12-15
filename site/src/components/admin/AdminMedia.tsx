@@ -478,6 +478,7 @@ export default function AdminMedia({ busy, setBusy, notify }: PanelProps) {
       if (controller.signal.aborted) return;
 
       setUploads((prev) => updateUpload(prev, id, { status: 'uploading', progress: null }));
+      const input = { ...job.fields, width: prepared.width, height: prepared.height };
       const files = { photo: prepared.photo, thumb: prepared.thumb, full: prepared.full };
       const options = {
         signal: controller.signal,
@@ -492,9 +493,9 @@ export default function AdminMedia({ busy, setBusy, notify }: PanelProps) {
       };
       try {
         if (job.editingItemId) {
-          await updateItemPhoto(job.editingItemId, job.fields, files, options);
+          await updateItemPhoto(job.editingItemId, input, files, options);
         } else {
-          await createItemPhoto(job.fields, files, options);
+          await createItemPhoto(input, files, options);
         }
       } catch (err) {
         if (controller.signal.aborted) return;

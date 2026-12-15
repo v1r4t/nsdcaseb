@@ -138,7 +138,8 @@ export default function CommandPalette() {
   }, [open ]);
 
   // Per open: remember the trigger, reset state, lazily fetch remote sources
-  // (cached in module state; failures resolve to nothing), focus the input.
+  // (cached in module state; partial failures resolve, total failure rejects),
+  // focus the input.
   useEffect(() => {
     if (!open) return;
     prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -146,11 +147,17 @@ export default function CommandPalette() {
     setActive(0);
     setLoading(remote.length === 0);
     let cancelled = false;
-    ensureRemoteIndex().then((items) => {
-      if (cancelled) return;
-      setRemote(items);
-      setLoading(false);
-    });
+    ensureRemoteIndex()
+      .then((items) => {
+        if (cancelled) return;
+        setRemote(items);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setRemote([]);
+        setLoading(false);
+      });
     return () => {
       cancelled = true;
     };

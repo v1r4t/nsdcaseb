@@ -1,0 +1,299 @@
+/* Start > Find (global search) */
+
+.find-app {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--w98-face);
+  color: #000000;
+  font-family: var(--w98-font);
+  font-size: 12px;
+}
+
+.find-app__search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 5px;
+  border-bottom: 1px solid #808080;
+}
+
+.find-app__search > .icon98 {
+  flex: none;
+}
+
+.find-app__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 2px 4px;
+}
+
+.find-app__notice {
+  flex: none;
+  padding: 4px 6px;
+  background: #dfdfdf;
+  border-bottom: 1px solid #808080;
+  color: #404040;
+  font-size: 11px;
+}
+
+.find-app__notice--error {
+  background: #ffffe1;
+  color: #800000;
+}
+
+.find-app__results {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 4px;
+  background: #ffffff;
+  border: 1px solid;
+  border-color: #808080 #ffffff #ffffff #808080;
+  box-shadow: inset 1px 1px 0 #000000;
+}
+
+.find-app__group + .find-app__group {
+  margin-top: 2px;
+}
+
+.find-app__group-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px;
+  background: var(--w98-face);
+  border-top: 1px solid #808080;
+  border-bottom: 1px solid #808080;
+  color: #000080;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.find-app__result {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 5px;
+  background: transparent;
+  border: 0;
+  color: #000000;
+  font-family: var(--w98-font);
+  font-size: 12px;
+  text-align: left;
+}
+
+.find-app__result:hover,
+.find-app__result--active {
+  background: #000080;
+  color: #ffffff;
+}
+
+.find-app__result:focus-visible {
+  outline: 1px dotted #000000;
+  outline-offset: -3px;
+}
+
+.find-app__result--active:focus-visible {
+  outline-color: #ffffff;
+}
+
+.find-app__badge {
+  flex: none;
+  min-width: 42px;
+  padding: 1px 3px;
+  background: #dfdfdf;
+  border: 1px solid #808080;
+  color: #000000;
+  font-size: 9px;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.find-app__result:hover .find-app__badge,
+.find-app__result--active .find-app__badge {
+  background: #c0c0c0;
+  border-color: #ffffff;
+  color: #000000;
+}
+
+.find-app__result-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.find-app__result-label,
+.find-app__result-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.find-app__result-sub {
+  color: #404040;
+  font-size: 10px;
+}
+
+.find-app__result:hover .find-app__result-sub,
+.find-app__result--active .find-app__result-sub {
+  color: #dfdfdf;
+}
+
+.find-app__hit {
+  padding: 0;
+  background: #ffff00;
+  color: #000000;
+  font: inherit;
+}
+
+.find-app__empty {
+  display: grid;
+  gap: 4px;
+  padding: 14px 10px;
+  color: #404040;
+  font-size: 11px;
+  text-align: center;
+}
+
+.find-app__empty-hint {
+  color: #808080;
+}
+
+.find-app__footer {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 8px;
+  padding: 3px 6px;
+  background: var(--w98-face);
+  border-top: 1px solid #808080;
+  font-size: 10px;
+}
+
+.find-app__status {
+  min-width: 0;
+}
+
+.find-app__hint {
+  color: #404040;
+}
+
+@media (max-width: 720px) {
+  .find-app__search {
+    padding: 5px 4px;
+  }
+
+  .find-app__input {
+    font-size: 16px;
+  }
+
+  .find-app__result {
+    min-height: 32px;
+    padding: 6px 5px;
+  }
+
+  .find-app__footer {
+    padding: 4px 6px;
+  }
+
+  .find-app__hint {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .find-app__input,
+  .find-app__results,
+  .find-app__group-heading,
+  .find-app__badge,
+  .find-app__notice,
+  .find-app__footer {
+    border-color: CanvasText;
+  }
+
+  .find-app__results {
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .find-app__input:focus-visible,
+  .find-app__result:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .find-app__group-heading {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+
+  .find-app__result {
+    background: transparent;
+    color: CanvasText;
+  }
+
+  .find-app__result-label,
+  .find-app__result-sub,
+  .find-app__empty,
+  .find-app__empty-hint,
+  .find-app__hint,
+  .find-app__status,
+  .find-app__notice,
+  .find-app__notice--error {
+    color: CanvasText;
+  }
+
+  .find-app__footer,
+  .find-app__notice {
+    background: Canvas;
+  }
+
+  .find-app__result--active,
+  .find-app__result[aria-selected='true'],
+  .find-app__result--active:hover,
+  .find-app__result[aria-selected='true']:hover {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .find-app__result--active .find-app__result-label,
+  .find-app__result--active .find-app__result-sub,
+  .find-app__result[aria-selected='true'] .find-app__result-label,
+  .find-app__result[aria-selected='true'] .find-app__result-sub {
+    color: HighlightText;
+  }
+
+  .find-app__badge {
+    background: Canvas;
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+
+  .find-app__result--active .find-app__badge,
+  .find-app__result[aria-selected='true'] .find-app__badge {
+    background: Highlight;
+    border-color: HighlightText;
+    color: HighlightText;
+  }
+
+  .find-app__hit {
+    background: transparent;
+    color: inherit;
+    text-decoration: underline;
+  }
+}

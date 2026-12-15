@@ -1,34 +1,12 @@
-import { Suspense, lazy, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
-
-const AdminOverview = lazy(() => import('../components/admin/AdminOverview'));
-const AdminEvents = lazy(() => import('../components/admin/AdminEvents'));
-const AdminRegistrations = lazy(() => import('../components/admin/AdminRegistrations'));
-const AdminRecruitment = lazy(() => import('../components/admin/AdminRecruitment'));
-const AdminEmail = lazy(() => import('../components/admin/AdminEmail'));
-const AdminContent = lazy(() => import('../components/admin/AdminContent'));
-const AdminProjects = lazy(() => import('../components/admin/AdminProjects'));
-const AdminMedia = lazy(() => import('../components/admin/AdminMedia'));
-const AdminAccounts = lazy(() => import('../components/admin/AdminAccounts'));
-
-const TABS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'events', label: 'Events' },
-  { id: 'registrations', label: 'Registrations' },
-  { id: 'recruitment', label: 'Recruitment' },
-  { id: 'email', label: 'Email' },
-  { id: 'projects', label: 'Projects' },
-  { id: 'media', label: 'Gallery' },
-  { id: 'content', label: 'Content' },
-  { id: 'accounts', label: 'Accounts' },
-] as const;
-
-type TabId = (typeof TABS)[number]['id'];
+import { ADMIN_PANELS, ADMIN_TABS } from '../desktop/apps/admin/tabs';
+import type { AdminTabId } from '../desktop/apps/admin/tabs';
 
 export default function Admin() {
   const { user, loading } = useAuth();
-  const [tab, setTab] = useState<TabId>('overview');
+  const [tab, setTab] = useState<AdminTabId>('overview');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
 
@@ -62,6 +40,8 @@ export default function Admin() {
     );
   }
 
+  const ActivePanel = ADMIN_PANELS[tab];
+
   return (
     <div className="wrap py-10 md:py-14">
       <div className="max-w-5xl">
@@ -85,7 +65,7 @@ export default function Admin() {
           aria-label="Admin sections"
           className="-mx-1 mt-6 flex gap-6 overflow-x-auto border-b hairline px-1"
         >
-          {TABS.map((t) => {
+          {ADMIN_TABS.map((t) => {
             const current = tab === t.id;
 
             return (
@@ -122,15 +102,7 @@ export default function Admin() {
               </p>
             }
           >
-            {tab === 'overview' && <AdminOverview busy={busy} setBusy={setBusy} notify={setNotice} />}
-            {tab === 'events' && <AdminEvents busy={busy} setBusy={setBusy} notify={setNotice} />}
-            {tab === 'registrations' && <AdminRegistrations busy={busy} setBusy={setBusy} notify={setNotice} />}
-            {tab === 'recruitment' && <AdminRecruitment busy={busy} setBusy={setBusy} notify={setNotice} />}
-            {tab === 'email' && <AdminEmail busy={busy} setBusy={setBusy} notify={setNotice} />}
-            {tab === 'projects' && <AdminProjects busy={busy} setBusy={setBusy} notify={setNotice} />}
-            {tab === 'content' && <AdminContent busy={busy} setBusy={setBusy} notify={setNotice} />}
-            {tab === 'media' && <AdminMedia busy={busy} setBusy={setBusy} notify={setNotice} />}
-            {tab === 'accounts' && <AdminAccounts busy={busy} setBusy={setBusy} notify={setNotice} />}
+            <ActivePanel busy={busy} setBusy={setBusy} notify={setNotice} />
           </Suspense>
         </div>
       </div>

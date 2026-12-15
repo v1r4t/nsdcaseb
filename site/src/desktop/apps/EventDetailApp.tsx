@@ -13,7 +13,7 @@ import {
   registerForEvent,
 } from '../../lib/events';
 import type { EventDetail, RegistrationStatus } from '../../lib/events';
-import { buildIcs, googleCalendarUrl } from '../../lib/ics';
+import { buildIcs, googleCalendarUrl, icsFilename } from '../../lib/ics';
 import type { IcsEvent } from '../../lib/ics';
 import { useAuth } from '../../lib/auth';
 import { posterSources } from '../../lib/image-variants';
@@ -67,16 +67,6 @@ function calendarInput(event: EventDetail): IcsEvent {
     venue: event.venue,
     url: eventShareUrl(event.id, window.location.origin),
   };
-}
-
-function icsFilename(title: string, startsAt: string): string {
-  const slug = title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60);
-  const day = /^\d{4}-\d{2}-\d{2}/.test(startsAt) ? startsAt.slice(0, 10) : 'event';
-  return `${slug || 'event'}-${day}.ics`;
 }
 
 export default function EventDetailApp({ params }: { params?: { id?: string } | null }) {

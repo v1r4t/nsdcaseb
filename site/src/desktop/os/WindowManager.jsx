@@ -28,6 +28,39 @@ const nextId = () => {
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max)
 
+const parsePx = (value, fallback) => {
+  const parsed = Number.parseFloat(value)
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+// The work area is the viewport minus the safe-area insets and taskbar. The
+// CSS variables live on :root (os.css / win96.css) so the geometry reads the
+// same values the chrome uses. jsdom has no layout variables, so the defaults
+// preserve the desktop numbers: 0 insets and a 30px taskbar.
+export function getWorkArea() {
+  const rootStyle =
+    typeof window !== 'undefined' &&
+    typeof document !== 'undefined' &&
+    typeof window.getComputedStyle === 'function'
+      ? window.getComputedStyle(document.documentElement)
+      : null
+  const readPx = (name, fallback) =>
+    rootStyle ? parsePx(rootStyle.getPropertyValue(name), fallback) : fallback
+  const safeTop = Math.max(0, readPx('--w98-safe-top', 0))
+  const safeRight = Math.max(0, readPx('--w98-safe-right', 0))
+  const safeBottom = Math.max(0, readPx('--w98-safe-bottom', 0))
+  const safeLeft = Math.max(0, readPx('--w98-safe-left', 0))
+  const taskbar = Math.max(0, readPx('--w98-taskbar', TASKBAR))
+  const viewportWidth = typeof window === 'undefined' ? 1024 : window.innerWidth
+  const viewportHeight = typeof window === 'undefined' ? 768 : window.innerHeight
+  return {
+    x: safeLeft,
+    y: safeTop,
+    width: Math.max(0, viewportWidth - safeLeft - safeRight),
+    height: Math.max(0, viewportHeight - safeTop - safeBottom - taskbar),
+  }
+}
+
 const isRect = (value) =>
   Boolean(value) &&
   typeof value === 'object' &&
@@ -53,8 +86,7 @@ const writeSavedRects = (rects) => {
 }
 
 const clampRect = (rect, app, { keepInView = false, fill = false } = {}) => {
-  const viewportWidth = typeof window === 'undefined' ? 1024 : window.innerWidth
-  const viewportHeight = (typeof window === 'undefined' ? 768 : window.innerHeight) - TASKBAR
+  const area = getWorkArea()
   const minWidth = app?.minWidth ?? MIN_WIDTH
   const minHeight = app?.minHeight ?? MIN_HEIGHT
   // Normal windows keep a 16px breathing room from the far edges. Snap zones
@@ -64,23 +96,26 @@ const clampRect = (rect, app, { keepInView = false, fill = false } = {}) => {
   const width = clamp(
     rect.width,
     minWidth,
-    Math.max(minWidth, viewportWidth - widthSlack),
+    Math.max(minWidth, area.width - widthSlack),
   )
   const height = clamp(
     rect.height,
     minHeight,
-    Math.max(minHeight, viewportHeight - heightSlack),
+    Math.max(minHeight, area.height - heightSlack),
   )
-  // The left/top edges may sit flush with the viewport; the right edge keeps
+  // The left/top edges may sit flush with the work area; the right edge keeps
   // 96px of title bar reachable so a mostly off-screen window can be recovered.
-  const minX = keepInView ? 8 : 0
+  // A rect that already fills an axis keeps its flush position at the origin.
+  const insetX = keepInView && width <= area.width - 16 ? 8 : 0
+  const insetY = keepInView && height <= area.height - 16 ? 8 : 0
+  const minX = area.x + insetX
   const maxX = keepInView
-    ? Math.max(8, viewportWidth - width - 8)
-    : Math.max(minX, viewportWidth - 96)
-  const minY = keepInView ? 8 : 0
+    ? Math.max(minX, area.x + area.width - width - insetX)
+    : Math.max(minX, area.x + area.width - 96)
+  const minY = area.y + insetY
   const maxY = keepInView
-    ? Math.max(8, viewportHeight - height - 8)
-    : Math.max(minY, viewportHeight - 24)
+    ? Math.max(minY, area.y + area.height - height - insetY)
+    : Math.max(minY, area.y + area.height - 24)
 
   return {
     x: clamp(rect.x, minX, maxX),
@@ -91,14 +126,15 @@ const clampRect = (rect, app, { keepInView = false, fill = false } = {}) => {
 }
 
 // Snap geometry is pure so it can be tested without a DOM or a rendered window.
-// `area` is the work area: the viewport minus the taskbar. The third argument
-// carries the app minima; quarters/halves are raised to them and right/bottom
-// zones are then anchored to the far edge so the preview and the drop agree.
-// `top` returns the full work area because dropping there uses maximize, and
-// restore is handled by restoreWindowRect() rather than by rect math.
+// `area` is the work area: the viewport minus the taskbar and safe-area insets
+// (x/y are its origin). The third argument carries the app minima;
+// quarters/halves are raised to them and right/bottom zones are then anchored
+// to the far edge so the preview and the drop agree. `top` returns the full
+// work area because dropping there uses maximize, and restore is handled by
+// restoreWindowRect() rather than by rect math.
 export function snapRect(
   zone,
-  { width, height } = {},
+  { x: areaX = 0, y: areaY = 0, width, height } = {},
   { minWidth = MIN_WIDTH, minHeight = MIN_HEIGHT } = {},
 ) {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
@@ -107,26 +143,43 @@ export function snapRect(
 
   const minW = Number.isFinite(minWidth) ? minWidth : MIN_WIDTH
   const minH = Number.isFinite(minHeight) ? minHeight : MIN_HEIGHT
+  const originX = Number.isFinite(areaX) ? areaX : 0
+  const originY = Number.isFinite(areaY) ? areaY : 0
   const halfWidth = Math.min(width, Math.max(Math.round(width / 2), minW))
   const halfHeight = Math.min(height, Math.max(Math.round(height / 2), minH))
 
   switch (zone) {
     case 'left':
-      return { x: 0, y: 0, width: halfWidth, height }
+      return { x: originX, y: originY, width: halfWidth, height }
     case 'right':
-      return { x: width - halfWidth, y: 0, width: halfWidth, height }
+      return {
+        x: originX + width - halfWidth,
+        y: originY,
+        width: halfWidth,
+        height,
+      }
     case 'top':
-      return { x: 0, y: 0, width, height }
+      return { x: originX, y: originY, width, height }
     case 'top-left':
-      return { x: 0, y: 0, width: halfWidth, height: halfHeight }
+      return { x: originX, y: originY, width: halfWidth, height: halfHeight }
     case 'top-right':
-      return { x: width - halfWidth, y: 0, width: halfWidth, height: halfHeight }
+      return {
+        x: originX + width - halfWidth,
+        y: originY,
+        width: halfWidth,
+        height: halfHeight,
+      }
     case 'bottom-left':
-      return { x: 0, y: height - halfHeight, width: halfWidth, height: halfHeight }
+      return {
+        x: originX,
+        y: originY + height - halfHeight,
+        width: halfWidth,
+        height: halfHeight,
+      }
     case 'bottom-right':
       return {
-        x: width - halfWidth,
-        y: height - halfHeight,
+        x: originX + width - halfWidth,
+        y: originY + height - halfHeight,
         width: halfWidth,
         height: halfHeight,
       }
@@ -155,8 +208,8 @@ const fitRectToWorkArea = (rect, area, app) => {
   const width = Math.min(area.width, Math.max(rect.width, minWidth))
   const height = Math.min(area.height, Math.max(rect.height, minHeight))
   return {
-    x: clamp(rect.x, 0, Math.max(0, area.width - width)),
-    y: clamp(rect.y, 0, Math.max(0, area.height - height)),
+    x: clamp(rect.x, area.x, Math.max(area.x, area.x + area.width - width)),
+    y: clamp(rect.y, area.y, Math.max(area.y, area.y + area.height - height)),
     width,
     height,
   }
@@ -176,8 +229,8 @@ const defaultWindowRect = (app, area) => {
     Math.max(minHeight, Math.min(app?.height ?? 340, Math.max(180, area.height - 24))),
   )
   return {
-    x: Math.max(0, Math.round((area.width - width) / 2)),
-    y: Math.max(0, Math.round((area.height - height) / 2)),
+    x: area.x + Math.max(0, Math.round((area.width - width) / 2)),
+    y: area.y + Math.max(0, Math.round((area.height - height) / 2)),
     width,
     height,
   }
@@ -204,14 +257,7 @@ export function snapZoneAt(x, y, { width, height, threshold = SNAP_THRESHOLD } =
   return null
 }
 
-// Safe-area insets are handled in CSS for the taskbar and window chrome. This
-// work-area math deliberately ignores env(safe-area-inset-*) so snap, dialog,
-// fit, and persisted-rect behaviour stay stable; folding insets into geometry
-// is deferred to a later pass rather than rewritten here.
-const currentWorkArea = () => ({
-  width: typeof window === 'undefined' ? 1024 : window.innerWidth,
-  height: (typeof window === 'undefined' ? 768 : window.innerHeight) - TASKBAR,
-})
+const currentWorkArea = () => getWorkArea()
 
 export function WindowManagerProvider({ apps, children }) {
   const [windows, setWindows] = useState([])
@@ -305,9 +351,7 @@ export function WindowManagerProvider({ apps, children }) {
         return false
       }
 
-      const vw = typeof window !== 'undefined' ? window.innerWidth : 1024
-      const vh = typeof window !== 'undefined' ? window.innerHeight : 768
-      const workArea = { width: vw, height: vh - TASKBAR }
+      const workArea = currentWorkArea()
       const count = windowsRef.current.length
       const hasPosition = Number.isFinite(options.x) && Number.isFinite(options.y)
       const savedValue = readSavedRects()[appKey]
@@ -319,11 +363,13 @@ export function WindowManagerProvider({ apps, children }) {
       const savedSnap = snappedRect ? savedZone : null
 
       const width =
-        snappedRect?.width ?? saved?.width ?? Math.min(app.width ?? 480, Math.max(280, vw - 24))
+        snappedRect?.width ??
+        saved?.width ??
+        Math.min(app.width ?? 480, Math.max(280, workArea.width - 24))
       const height =
         snappedRect?.height ??
         saved?.height ??
-        Math.min(app.height ?? 340, Math.max(180, vh - TASKBAR - 24))
+        Math.min(app.height ?? 340, Math.max(180, workArea.height - 24))
 
       let x
       let y
@@ -337,15 +383,26 @@ export function WindowManagerProvider({ apps, children }) {
         x = options.x
         y = options.y
       } else if (app.dialog) {
-        x = Math.max(8, Math.round((vw - width) / 2))
-        y = Math.max(8, Math.round((vh - TASKBAR - height) / 2))
+        x = Math.max(workArea.x + 8, workArea.x + Math.round((workArea.width - width) / 2))
+        y = Math.max(workArea.y + 8, workArea.y + Math.round((workArea.height - height) / 2))
       } else {
-        x = 116 + count * 26
-        y = 40 + count * 24
+        x = workArea.x + 116 + count * 26
+        y = workArea.y + 40 + count * 24
       }
       // A snapped rect is already min-sized and flush; the keepInView inset
-      // would shrink it by 16px and break the round trip.
-      const rect = snappedRect ?? clampRect({ x, y, width, height }, app, { keepInView: true })
+      // would shrink it by 16px and break the round trip. A saved rect that
+      // already fills the work area on an axis keeps that flush geometry too.
+      const savedFillsArea =
+        saved !== null &&
+        (Math.abs(saved.width - workArea.width) < 1 ||
+          Math.abs(saved.height - workArea.height) < 1)
+      const rect =
+        snappedRect ??
+        clampRect(
+          { x, y, width, height },
+          app,
+          savedFillsArea ? { fill: true } : { keepInView: true },
+        )
 
       openKeysRef.current.add(appKey)
       const record = {
@@ -478,47 +535,6 @@ export function WindowManagerProvider({ apps, children }) {
     [focusWindow],
   )
 
-  const toggleMaximize = useCallback(
-    (id) => {
-      const target = windowsRef.current.find((item) => item.id === id)
-      setWindows((current) =>
-        current.map((item) => {
-          if (item.id !== id) return item
-          if (item.maximized) {
-            // The viewport may have shrunk since maximize; fit the restore
-            // rect into today's work area instead of trusting old pixels.
-            const area = currentWorkArea()
-            const restored = fitRectToWorkArea(
-              item.prevRect ?? {
-                x: item.x,
-                y: item.y,
-                width: item.width,
-                height: item.height,
-              },
-              area,
-              apps[item.appKey],
-            )
-            return {
-              ...item,
-              ...restored,
-              maximized: false,
-              prevRect: null,
-              snap: null,
-            }
-          }
-          return {
-            ...item,
-            maximized: true,
-            snap: null,
-            prevRect: { x: item.x, y: item.y, width: item.width, height: item.height },
-          }
-        }),
-      )
-      if (target?.maximized) announce(`${target.title} restored`)
-    },
-    [announce, apps],
-  )
-
   const moveWindow = useCallback(
     (id, x, y) => {
       setWindows((current) =>
@@ -539,7 +555,9 @@ export function WindowManagerProvider({ apps, children }) {
       if (!isRect(rect)) return
       setWindows((current) =>
         current.map((item) =>
-          item.id === id ? { ...item, ...clampRect(rect, apps[item.appKey]) } : item,
+          item.id === id
+            ? { ...item, ...clampRect(rect, apps[item.appKey], { fill: true }) }
+            : item,
         ),
       )
     },
@@ -566,6 +584,58 @@ export function WindowManagerProvider({ apps, children }) {
       writeSavedRects(saved)
     },
     [apps],
+  )
+
+  const toggleMaximize = useCallback(
+    (id) => {
+      const target = windowsRef.current.find((item) => item.id === id)
+      if (!target) return
+      if (target.maximized) {
+        // The viewport may have shrunk since maximize; fit the restore rect
+        // into today's work area instead of trusting old pixels. Unlike
+        // maximize itself, restoring is persisted so a reload keeps the rect.
+        const area = currentWorkArea()
+        const restored = fitRectToWorkArea(
+          target.prevRect ?? {
+            x: target.x,
+            y: target.y,
+            width: target.width,
+            height: target.height,
+          },
+          area,
+          apps[target.appKey],
+        )
+        setWindows((current) =>
+          current.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  ...restored,
+                  maximized: false,
+                  prevRect: null,
+                  snap: null,
+                }
+              : item,
+          ),
+        )
+        commitWindowRect(id, restored, { fill: true, snap: null })
+        announce(`${target.title} restored`)
+        return
+      }
+      setWindows((current) =>
+        current.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                maximized: true,
+                snap: null,
+                prevRect: { x: item.x, y: item.y, width: item.width, height: item.height },
+              }
+            : item,
+        ),
+      )
+    },
+    [announce, apps, commitWindowRect],
   )
 
   const snapWindow = useCallback(

@@ -16,7 +16,7 @@ import {
   storageUrl,
   uploadObject,
 } from './supabase-storage';
-import type { PosterVariantUrls } from './supabase-storage';
+import type { GalleryVariantUrls } from './supabase-storage';
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 // auth-helpers' readJsonBody caps bodies at 2KB (tuned for auth); captions here can exceed that.
@@ -29,6 +29,8 @@ const MAX_ID_REF = 64;
 // tiny, but the same limit is applied to them so a malformed request cannot
 // push an oversized object into storage.
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+const MAX_DIMENSION = 20_000;
+const DIMENSION_FIELDS = ['width', 'height'] as const;
 
 // Videos render in an iframe, so the host allow-list is narrow. Image URLs are
 // any https URL — aiming an album at something broken is the admin's call.
@@ -46,7 +48,10 @@ const ITEM_TEXT: readonly FieldSpec[] = [
   ['caption', MAX_TEXT, 'invalid_caption', ''],
 ];
 type AlbumRow = { id: string; title: string; description: string; cover_url: string | null; event_id: string | null; sort_order: number };
-type ItemRow = { id: string; album_id: string; type: string; url: string; title: string; caption: string; sort_order: number };
+type ItemRow = {
+  id: string; album_id: string; type: string; url: string; title: string; caption: string; sort_order: number;
+  width: number | null; height: number | null;
+};
 /** Wire shape of one item inside GET /api/media. */
 type ItemOut = {
   id: string;
@@ -55,8 +60,11 @@ type ItemOut = {
   title: string;
   caption: string;
   sort_order: number;
+  /** Original pixel dimensions, present when the upload reported them. */
+  width?: number;
+  height?: number;
   /** Present only for items uploaded through the multipart pipeline. */
-  variants?: PosterVariantUrls;
+  variants?: GalleryVariantUrls;
 };
 type ParseResult = { ok: true; value: Record<string, unknown> } | { ok: false; response: Response };
 type ReadResult = { ok: true; values: Record<string, string | null> } | { ok: false; code: string };
@@ -144,6 +152,41 @@ function formSort(value: unknown): { ok: true; value: number | null } | { ok: fa
   const parsed = Number(trimmed);
   if (!Number.isInteger(parsed) || Math.abs(parsed) > 1_000_000) return { ok: false };
   return { ok: true, value: parsed };
+}
+
+/** Positive integer pixel dimension; absent/null/blank clears it. */
+function parseDimension(value: unknown): { ok: true; value: number | null } | { ok: false } {
+  if (value === undefined || value === null) return { ok: true, value: null };
+  let parsed: number;
+  if (typeof value === 'number') {
+    parsed = value;
+  } else if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed === '') return { ok: true, value: null };
+    if (!/^\d+$/.test(trimmed)) return { ok: false };
+    parsed = Number(trimmed);
+  } else {
+    return { ok: false };
+  }
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_DIMENSION) return { ok: false };
+  return { ok: true, value: parsed };
+}
+
+function storedDimension(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= MAX_DIMENSION
+    ? value
+    : undefined;
+}
+
+function patchDimensions(patch: string[], args: unknown[], v: Record<string, unknown>): string | null {
+  for (const field of DIMENSION_FIELDS) {
+    if (v[field] === undefined) continue;
+    const parsed = parseDimension(v[field]);
+    if (!parsed.ok) return `invalid_${field}`;
+    patch.push(`${field} = ?`);
+    args.push(parsed.value);
+  }
+  return null;
 }
 
 /** Validate every optional text column at once, filling in the defaults. */
@@ -291,7 +334,7 @@ async function listAll(env: Env): Promise<Response> {
     `SELECT id, title, description, cover_url, event_id, sort_order FROM albums ORDER BY sort_order ASC, created_at ASC`,
   ).all<AlbumRow>()).results ?? [];
   const items = (await env.AUTH_DB.prepare(
-    `SELECT id, album_id, type, url, title, caption, sort_order FROM media_items ORDER BY album_id ASC, sort_order ASC, created_at ASC`,
+    `SELECT id, album_id, type, url, title, caption, sort_order, width, height FROM media_items ORDER BY album_id ASC, sort_order ASC, created_at ASC`,
   ).all<ItemRow>()).results ?? [];
   const byAlbum = new Map<string, ItemOut[]>();
   for (const row of items) {
@@ -299,8 +342,12 @@ async function listAll(env: Env): Promise<Response> {
       id: row.id, type: row.type === 'video' ? 'video' : 'image', url: row.url,
       title: row.title, caption: row.caption, sort_order: row.sort_order,
     };
+    const width = storedDimension(row.width);
+    const height = storedDimension(row.height);
+    if (width !== undefined) item.width = width;
+    if (height !== undefined) item.height = height;
     // URL-based rows (and rows whose URL left our storage host) carry no variants.
-    const variants = galleryVariantUrls(env, row.id, row.url);
+    const variants = galleryVariantUrls(env, row.id, row.url, width ?? null);
     if (variants) item.variants = variants;
     const bucket = byAlbum.get(row.album_id) ?? [];
     bucket.push(item);
@@ -336,10 +383,14 @@ async function createItem(env: Env, admin: User, v: Record<string, unknown>): Pr
   if (!read.ok) return json({ error: read.code }, 400);
   const sort = optSort(v.sort_order);
   if (!sort.ok) return json({ error: 'invalid_sort_order' }, 400);
+  const width = parseDimension(v.width);
+  if (!width.ok) return json({ error: 'invalid_width' }, 400);
+  const height = parseDimension(v.height);
+  if (!height.ok) return json({ error: 'invalid_height' }, 400);
   const id = crypto.randomUUID();
   const c = read.values;
-  await env.AUTH_DB.prepare(`INSERT INTO media_items (id, album_id, type, source, url, title, caption, sort_order) VALUES (?, ?, ?, 'url', ?, ?, ?, ?)`)
-    .bind(id, v.album_id as string, type, url, c.title ?? '', c.caption ?? '', sort.value ?? 0).run();
+  await env.AUTH_DB.prepare(`INSERT INTO media_items (id, album_id, type, source, url, title, caption, sort_order, width, height) VALUES (?, ?, ?, 'url', ?, ?, ?, ?, ?, ?)`)
+    .bind(id, v.album_id as string, type, url, c.title ?? '', c.caption ?? '', sort.value ?? 0, width.value, height.value).run();
   await audit(env, admin, 'media.item.create', JSON.stringify({ id, album_id: v.album_id, type }));
   return json({ id }, 201);
 }
@@ -379,6 +430,10 @@ async function createItemUpload(env: Env, admin: User, request: Request): Promis
   if (!read.ok) return json({ error: read.code }, 400);
   const sort = formSort(formText(form, 'sort_order'));
   if (!sort.ok) return json({ error: 'invalid_sort_order' }, 400);
+  const width = parseDimension(formText(form, 'width'));
+  if (!width.ok) return json({ error: 'invalid_width' }, 400);
+  const height = parseDimension(formText(form, 'height'));
+  if (!height.ok) return json({ error: 'invalid_height' }, 400);
 
   if (!storageConfigured(env)) return json({ error: 'storage_not_configured' }, 503);
 
@@ -389,10 +444,10 @@ async function createItemUpload(env: Env, admin: User, request: Request): Promis
 
   const c = read.values;
   await env.AUTH_DB.prepare(
-    `INSERT INTO media_items (id, album_id, type, source, url, title, caption, sort_order) VALUES (?, ?, 'image', 'storage', ?, ?, ?, ?)`,
-  ).bind(id, albumId, url, c.title ?? '', c.caption ?? '', sort.value ?? 0).run();
+    `INSERT INTO media_items (id, album_id, type, source, url, title, caption, sort_order, width, height) VALUES (?, ?, 'image', 'storage', ?, ?, ?, ?, ?, ?)`,
+  ).bind(id, albumId, url, c.title ?? '', c.caption ?? '', sort.value ?? 0, width.value, height.value).run();
   await audit(env, admin, 'media.item.create', JSON.stringify({ id, album_id: albumId, type: 'image' }));
-  return json({ id, url, variants: galleryVariantUrls(env, id, url) }, 201);
+  return json({ id, url, variants: galleryVariantUrls(env, id, url, width.value) }, 201);
 }
 
 async function albumById(env: Env, admin: User, request: Request, id: string, method: string): Promise<Response> {
@@ -427,7 +482,7 @@ async function albumById(env: Env, admin: User, request: Request, id: string, me
   return runPatch(env, admin, 'albums', id, patch, args, 'media.album.update', {});
 }
 
-type ItemRef = { id: string; album_id: string; type: string };
+type ItemRef = { id: string; album_id: string; type: string; width: number | null; height: number | null };
 
 /**
  * Multipart PATCH: field edits plus an optional replacement photo/variant set.
@@ -441,6 +496,8 @@ async function itemPatchUpload(env: Env, admin: User, request: Request, id: stri
   const v: Record<string, unknown> = {
     title: formText(form, 'title'),
     caption: formText(form, 'caption'),
+    width: formText(form, 'width'),
+    height: formText(form, 'height'),
   };
   const albumId = form.get('album_id');
   if (albumId !== null) {
@@ -457,6 +514,10 @@ async function itemPatchUpload(env: Env, admin: User, request: Request, id: stri
   const sort = formSort(formText(form, 'sort_order'));
   if (!sort.ok) return json({ error: 'invalid_sort_order' }, 400);
   if (sort.value !== null) v.sort_order = sort.value;
+  const width = parseDimension(v.width);
+  if (!width.ok) return json({ error: 'invalid_width' }, 400);
+  const height = parseDimension(v.height);
+  if (!height.ok) return json({ error: 'invalid_height' }, 400);
 
   const photo = await readUpload(form, 'photo');
   const thumb = await readUpload(form, 'photo_thumb');
@@ -483,9 +544,11 @@ async function itemPatchUpload(env: Env, admin: User, request: Request, id: stri
   if (!photo && v.type !== undefined) { patch.push('type = ?'); args.push(v.type); }
   const code = patchFields(patch, args, v, ITEM_TEXT);
   if (code !== null) return json({ error: code }, 400);
+  if (v.width !== undefined) { patch.push('width = ?'); args.push(width.value); }
+  if (v.height !== undefined) { patch.push('height = ?'); args.push(height.value); }
 
   let url: string | null = null;
-  let variants: PosterVariantUrls | null = null;
+  let variants: GalleryVariantUrls | null = null;
   if (photo) {
     if (!storageConfigured(env)) return json({ error: 'storage_not_configured' }, 503);
     const ok = await storePhotoSet(env, id, { ...photo, type: contentType as string }, thumb, full);
@@ -494,7 +557,8 @@ async function itemPatchUpload(env: Env, admin: User, request: Request, id: stri
     patch.push(`type = ?`); args.push('image');
     patch.push(`source = ?`); args.push('storage');
     patch.push(`url = ?`); args.push(url);
-    variants = galleryVariantUrls(env, id, url);
+    const effectiveWidth = v.width !== undefined ? width.value : row.width;
+    variants = galleryVariantUrls(env, id, url, effectiveWidth);
   }
 
   if (patch.length === 0) return json({ error: 'nothing_to_update' }, 400);
@@ -505,7 +569,7 @@ async function itemPatchUpload(env: Env, admin: User, request: Request, id: stri
 }
 
 async function itemById(env: Env, admin: User, request: Request, id: string, method: string): Promise<Response> {
-  const row = await env.AUTH_DB.prepare(`SELECT id, album_id, type FROM media_items WHERE id = ?`).bind(id)
+  const row = await env.AUTH_DB.prepare(`SELECT id, album_id, type, width, height FROM media_items WHERE id = ?`).bind(id)
     .first<ItemRef>();
   if (!row) return json({ error: 'unknown_item' }, 404);
   if (method === 'DELETE') {
@@ -539,6 +603,8 @@ async function itemById(env: Env, admin: User, request: Request, id: string, met
   }
   const code = patchFields(patch, args, v, ITEM_TEXT);
   if (code !== null) return json({ error: code }, 400);
+  const dimensionCode = patchDimensions(patch, args, v);
+  if (dimensionCode !== null) return json({ error: dimensionCode }, 400);
   return runPatch(env, admin, 'media_items', id, patch, args, 'media.item.update', { album_id: row.album_id });
 }
 
