@@ -9,6 +9,7 @@ import {
   json,
   readJsonBody,
   normalizeEmail,
+  regNumberFromEmail,
   isStrongPassword,
   mapUser,
   isUniqueViolation,
@@ -106,8 +107,9 @@ async function handleRegister({ request, env }: RouteContext): Promise<Response>
   const obCode = typeof body.value.admin_code === 'string' ? body.value.admin_code : '';
   const role: Role =
     obCode && env.ADMIN_ENTRY_CODE && obCode === env.ADMIN_ENTRY_CODE ? 'ob' : 'member';
-  // College registration numbers are not collected yet.
-  const reg_number: string | null = null;
+  // The registration number is the email's local part, uppercased; the
+  // member can still correct it from an event registration form.
+  const reg_number = regNumberFromEmail(email);
 
   const existing = await env.AUTH_DB
     .prepare('SELECT id FROM users WHERE email = ?')

@@ -15,7 +15,7 @@ export async function completeRegistrationFlow(
   regNumber: string,
 ): Promise<void> {
   await page.getByPlaceholder('Your full name').fill(name);
-  await page.getByPlaceholder('Registration number').fill(regNumber);
+  await page.getByLabel('Registration number').fill(regNumber);
   await page.getByRole('button', { name: 'Continue →' }).click();
 
   // Step 2: answer inline when the event asks questions, else just continue.

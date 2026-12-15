@@ -53,11 +53,11 @@ export default function VerifyPending() {
         </div>
 
         <h1 className="mt-6 max-w-md font-display text-3xl font-normal leading-[1.05] tracking-tight text-ink sm:mt-8 sm:text-5xl">
-          Check your inbox
+          Oops — not verified yet
         </h1>
         <p className="mt-3 max-w-md text-[15px] leading-relaxed text-quiet sm:mt-4">
-          We sent a verification link to your email. Open it within an hour to activate your account,
-          then sign in.
+          We sent a verification link to your email. Open it within an hour, then come back and
+          sign in.
         </p>
 
         <div className="rule mt-6 max-w-md sm:mt-8" aria-hidden="true" />

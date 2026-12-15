@@ -5,6 +5,7 @@ import { ApiError, forgotPassword } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { Icon } from '../os/icons';
 import { Button, Checkbox } from '../os/ui';
+import { useWindows } from '../os/WindowManager';
 import { useWindowActions } from '../os/useWindowActions';
 
 type Mode = 'signin' | 'forgot';
@@ -29,6 +30,7 @@ function messageFor(error: ApiError): string {
 export default function LoginApp({ windowId }: { windowId: string }) {
   const { login } = useAuth();
   const { closeAndSync } = useWindowActions();
+  const { openApp } = useWindows();
   const navigate = useNavigate();
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
@@ -67,6 +69,14 @@ export default function LoginApp({ windowId }: { windowId: string }) {
         finish();
       }
     } catch (err) {
+      // Unverified is not a dead end: hand the address to the verify window
+      // so the user can resend the link and sign in once verified.
+      if (err instanceof ApiError && err.error === 'email_unverified') {
+        closeAndSync(windowId);
+        openApp('verifyPending');
+        navigate('/verify-pending', { state: { email: email.trim() }, replace: true });
+        return;
+      }
       setError(err instanceof ApiError ? messageFor(err) : 'Something went wrong. Please try again.');
     } finally {
       setBusy(false);

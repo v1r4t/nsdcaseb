@@ -3,7 +3,7 @@
 // Phase 3: events + registrations API. Wired into the staging dispatcher by
 // the orchestrator; this module owns every path under /api/events.
 
-import { getSessionUser, json, requireMinRole, rateLimit, clientIp } from './auth-helpers';
+import { getSessionUser, json, requireMinRole, rateLimit, clientIp, normalizeEmail } from './auth-helpers';
 import {
   uploadPoster,
   posterUrl,
@@ -78,6 +78,20 @@ function registrationOpen(row: EventRow, now: number): boolean {
   const closes = Date.parse(row.reg_closes_at);
   if (Number.isNaN(opens) || Number.isNaN(closes)) return false;
   return opens <= now && now <= closes;
+}
+
+/**
+ * Contact phone for a registration. Spaces, dashes, dots and parentheses are
+ * cosmetic; what remains must be digits with one optional leading +, totalling
+ * 10-15 digits (a mobile, or a fixed line with its STD code).
+ */
+export function normalizePhone(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const cleaned = value.trim().replace(/[\s().-]/g, '');
+  if (!/^\+?\d+$/.test(cleaned)) return null;
+  const digits = cleaned.replace(/\D/g, '');
+  if (digits.length < 10 || digits.length > 15) return null;
+  return cleaned;
 }
 
 function parseQuestions(raw: string): EventQuestion[] {
@@ -223,7 +237,7 @@ export async function cancelRegistrationAndPromote(
   let waiter: { id: string; email: string | null } | null = null;
   if (registration.status === 'registered') {
     waiter = await env.AUTH_DB.prepare(
-      `SELECT r.id AS id, u.email AS email
+      `SELECT r.id AS id, COALESCE(u.email, r.email) AS email
        FROM registrations r LEFT JOIN users u ON u.id = r.user_id
        WHERE r.event_id = ? AND r.status = 'waitlisted'
        ORDER BY r.created_at ASC LIMIT 1`,
@@ -572,13 +586,14 @@ export async function handleEventsApi(request: Request, env: Env): Promise<Respo
     }
     const rows = (await env.AUTH_DB.prepare(
       `SELECT r.id AS id, r.status, r.answers, r.created_at,
-              r.user_type, r.student_name, r.reg_number, u.email
+              r.user_type, r.student_name, r.reg_number, r.phone,
+              COALESCE(u.email, r.email) AS email
        FROM registrations r LEFT JOIN users u ON u.id = r.user_id
        WHERE r.event_id = ? ORDER BY r.created_at DESC`,
     ).bind(id).all<{
       id: string; status: string; answers: string; created_at: string;
       user_type: string | null; student_name: string | null; reg_number: string | null;
-      email: string | null;
+      phone: string | null; email: string | null;
     }>()).results ?? [];
     return json({
       registrations: rows.map((r) => {
@@ -591,6 +606,7 @@ export async function handleEventsApi(request: Request, env: Env): Promise<Respo
           user_type: r.user_type,
           student_name: r.student_name,
           reg_number: r.reg_number,
+          phone: r.phone,
           answers,
           created_at: r.created_at,
         };
@@ -627,10 +643,17 @@ export async function handleEventsApi(request: Request, env: Env): Promise<Respo
 
     let studentName = '';
     let regNumber = '';
+    // Contact details for this registration: account values where we have
+    // them, the form's values for guests. Waitlist mail goes to contactEmail,
+    // so a guest needs one just as a member does.
+    let contactEmail = '';
+    let phoneInput: unknown;
     if (user) {
-      const dbUser = await env.AUTH_DB.prepare(`SELECT name, reg_number FROM users WHERE id = ?`).bind(user.id).first<{ name: string | null; reg_number: string | null }>();
+      const dbUser = await env.AUTH_DB.prepare(`SELECT name, reg_number, mobile FROM users WHERE id = ?`).bind(user.id).first<{ name: string | null; reg_number: string | null; mobile: string | null }>();
       studentName = (dbUser?.name ?? user.name ?? '').trim();
       regNumber = (dbUser?.reg_number ?? user.reg_number ?? '').trim();
+      contactEmail = user.email;
+      phoneInput = body.value.phone ?? dbUser?.mobile ?? user.mobile;
       if (body.value.name && typeof body.value.name === 'string') studentName = body.value.name.trim();
       if (body.value.reg_number && typeof body.value.reg_number === 'string') regNumber = body.value.reg_number.trim();
       if (!studentName) studentName = user.email;
@@ -638,9 +661,17 @@ export async function handleEventsApi(request: Request, env: Env): Promise<Respo
     } else {
       studentName = typeof body.value.name === 'string' ? body.value.name.trim() : '';
       regNumber = typeof body.value.reg_number === 'string' ? body.value.reg_number.trim() : '';
+      contactEmail = normalizeEmail(body.value.email) ?? '';
+      phoneInput = body.value.phone;
       if (!studentName) return json({ error: 'name_required' }, 400);
       if (!regNumber) return json({ error: 'reg_number_required' }, 400);
+      if (!contactEmail) return json({ error: 'email_required' }, 400);
     }
+    // One canonical shape for the registration number, whichever path filled
+    // it: BL.SC.U4CSE24001.
+    regNumber = regNumber.toUpperCase();
+    const phone = normalizePhone(phoneInput);
+    if (!phone) return json({ error: 'phone_required' }, 400);
 
     const answers = validateAnswers(questions, (body.value as { answers?: unknown }).answers);
     if (answers === null) return json({ error: 'answers_invalid' }, 400);
@@ -657,8 +688,8 @@ export async function handleEventsApi(request: Request, env: Env): Promise<Respo
     const registrationId = crypto.randomUUID();
     await env.AUTH_DB.batch([
       env.AUTH_DB.prepare(
-        `INSERT INTO registrations (id, event_id, user_id, status, answers, student_name, reg_number, user_type)
-         VALUES (?, ?, ?, CASE WHEN ? IS NULL OR (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status = 'registered') < ? THEN 'registered' ELSE 'waitlisted' END, ?, ?, ?, ?)`,
+        `INSERT INTO registrations (id, event_id, user_id, status, answers, student_name, reg_number, user_type, email, phone)
+         VALUES (?, ?, ?, CASE WHEN ? IS NULL OR (SELECT COUNT(*) FROM registrations WHERE event_id = ? AND status = 'registered') < ? THEN 'registered' ELSE 'waitlisted' END, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         registrationId,
         id,
@@ -670,12 +701,14 @@ export async function handleEventsApi(request: Request, env: Env): Promise<Respo
         studentName,
         regNumber,
         user ? 'member' : 'guest',
+        contactEmail,
+        phone,
       ),
     ]);
     const insertedStatus = (await env.AUTH_DB.prepare(`SELECT status FROM registrations WHERE id = ?`).bind(registrationId).first<{ status: string }>())?.status;
     const status: RegStatus = insertedStatus === 'waitlisted' ? 'waitlisted' : 'registered';
 
-    if (status === 'waitlisted' && user?.email) {
+    if (status === 'waitlisted' && contactEmail) {
       try {
         const position =
           (await env.AUTH_DB.prepare(
@@ -684,7 +717,7 @@ export async function handleEventsApi(request: Request, env: Env): Promise<Respo
             .bind(id)
             .first<{ n: number }>())?.n ?? 1;
         const template = waitlistNotice(event.title, Math.max(1, position));
-        await enqueueEmail(env, user.email, template.subject, template.text, { kind: 'waitlist' });
+        await enqueueEmail(env, contactEmail, template.subject, template.text, { kind: 'waitlist' });
       } catch (err) {
         console.error('[events] waitlist email enqueue failed', err);
       }

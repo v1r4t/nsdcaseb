@@ -14,6 +14,8 @@ test('guest can register for an open event', async ({ page, plainOpenEvent, brow
   await expect(section).toBeVisible();
   await section.getByLabel('Name').fill('E2E Guest');
   await section.getByLabel('Registration number').fill(regNumber);
+  await section.getByLabel('Email').fill(`guest-${Date.now().toString(36)}@example.com`);
+  await section.getByLabel('Phone number').fill('+91 98765 43210');
   await section.getByRole('button', { name: 'Register' }).click();
 
   await expect(

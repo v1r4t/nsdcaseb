@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ApiError, resendVerification } from '../../lib/api';
 import { Icon } from '../os/icons';
 import { Button } from '../os/ui';
@@ -9,7 +9,11 @@ import { useWindowActions } from '../os/useWindowActions';
 export default function VerifyPendingApp({ windowId }: { windowId: string }) {
   const { closeAndSync } = useWindowActions();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
+  const location = useLocation();
+  const [email, setEmail] = useState(() => {
+    const state = location.state as { email?: unknown } | null;
+    return typeof state?.email === 'string' ? state.email : '';
+  });
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -42,8 +46,8 @@ export default function VerifyPendingApp({ windowId }: { windowId: string }) {
         <form id="verify-pending-form" className="auth-dialog__form" onSubmit={submit} noValidate>
           <h1 className="sr-only">Verify your email</h1>
           <p className="auth-dialog__text">
-            Your account exists, but the email is not verified yet. Open the link we sent, or
-            request a new one.
+            Oops — you haven&rsquo;t verified your email yet. Open the link we sent, then come back
+            and sign in.
           </p>
           <div className="field98">
             <label htmlFor="verify-pending-email">College email</label>

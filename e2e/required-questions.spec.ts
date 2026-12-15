@@ -27,7 +27,7 @@ test('required event questions block empty answers, accept filled ones', async (
 
   // Step 1: member details (reg_number is not derived from e2e addresses).
   await page.getByPlaceholder('Your full name').fill('E2E Questions');
-  await page.getByPlaceholder('Registration number').fill(`E2E-${Date.now().toString(36)}`);
+  await page.getByLabel('Registration number').fill(`E2E-${Date.now().toString(36)}`);
   await page.getByRole('button', { name: 'Continue →' }).click();
 
   // Step 2: submitting with the required answer empty must not advance.

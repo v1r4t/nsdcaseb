@@ -274,7 +274,15 @@ export function getEvent(id: string): Promise<{ event: EventDetail }> {
 
 export function registerForEvent(
   id: string,
-  payload: { answers?: Record<string, string>; name?: string; reg_number?: string } = {},
+  payload: {
+    answers?: Record<string, string>;
+    name?: string;
+    reg_number?: string;
+    /** Guests: the address waitlist mail goes to. */
+    email?: string;
+    /** Contact number; members are pre-filled from their account. */
+    phone?: string;
+  } = {},
 ): Promise<{ status: RegistrationStatus; account_prompt?: boolean }> {
   return request<{ status: RegistrationStatus; account_prompt?: boolean }>(
     `/api/events/${encodeURIComponent(id)}/register`,

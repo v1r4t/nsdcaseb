@@ -15,7 +15,7 @@ const { getEvent, myRegistration, registerForEvent, cancelRegistration, listProj
     registerForEvent: vi.fn(),
     cancelRegistration: vi.fn(),
     listProjects: vi.fn(),
-    session: { current: null as { name: string; reg_number: string } | null },
+    session: { current: null as { name: string; reg_number: string; mobile: string } | null },
   }));
 
 vi.mock('../../lib/events', async (importOriginal) => {
@@ -114,7 +114,7 @@ beforeEach(() => {
   registerForEvent.mockReset();
   cancelRegistration.mockReset();
   listProjects.mockReset();
-  session.current = { name: 'Ada Lovelace', reg_number: 'BL.EN.U4CSE21001' };
+  session.current = { name: 'Ada Lovelace', reg_number: 'BL.EN.U4CSE21001', mobile: '9876543210' };
   myRegistration.mockResolvedValue({ registration: null });
   listProjects.mockResolvedValue({ projects: [] });
 });
@@ -191,6 +191,7 @@ describe('EventDetailApp', () => {
     expect(registerForEvent).toHaveBeenCalledWith('evt-1', {
       name: 'Ada Lovelace',
       reg_number: 'BL.EN.U4CSE21001',
+      phone: '9876543210',
       answers: {},
     });
     expect(screen.getByRole('button', { name: 'Cancel registration' })).toBeInTheDocument();
@@ -206,10 +207,12 @@ describe('EventDetailApp', () => {
 
     await user.type(await screen.findByLabelText('Full name'), 'Guest Person');
     await user.type(screen.getByLabelText('Register number'), 'BL.EN.U4CSE21003');
+    await user.type(screen.getByLabelText('Phone number'), '9876543210');
+    await user.type(screen.getByLabelText('Email'), 'guest@example.com');
     await user.click(screen.getByRole('button', { name: 'Register' }));
     expect(await screen.findByText(/Guest registration cannot be cancelled from here/)).toBeInTheDocument();
 
-    session.current = { name: 'Ada Lovelace', reg_number: 'BL.EN.U4CSE21001' };
+    session.current = { name: 'Ada Lovelace', reg_number: 'BL.EN.U4CSE21001', mobile: '9876543210' };
     rerender(appTree('evt-1'));
 
     expect(await screen.findByRole('button', { name: 'Register' })).toBeInTheDocument();
@@ -227,6 +230,8 @@ describe('EventDetailApp', () => {
 
     await user.type(await screen.findByLabelText('Full name'), 'Guest Person');
     await user.type(screen.getByLabelText('Register number'), 'BL.EN.U4CSE21002');
+    await user.type(screen.getByLabelText('Phone number'), '9876543210');
+    await user.type(screen.getByLabelText('Email'), 'guest@example.com');
     await user.click(screen.getByRole('button', { name: 'Register' }));
 
     const link = await screen.findByRole('link', { name: CLUB.email });

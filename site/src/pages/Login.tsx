@@ -60,7 +60,7 @@ export default function Login() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Already signed in (e.g. after a password-less flow) -- skip the form.
+  // Already signed in (e.g. a session restored on load) -- skip the form.
   if (user) return <Navigate to={redirectTarget(location.state)} replace />;
 
   const busy = pending;

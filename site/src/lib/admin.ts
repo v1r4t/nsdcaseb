@@ -67,12 +67,13 @@ export interface OutboxEntry {
 
 export interface RosterEntry {
   id: string;
-  /** Null for guest registrations (no account row to join). */
+  /** Guest registrations carry the contact address they typed; members join through users. */
   email: string | null;
   status: string;
   user_type?: string | null;
   student_name?: string | null;
   reg_number?: string | null;
+  phone?: string | null;
   answers: Record<string, string>;
   created_at: string;
 }

@@ -147,6 +147,17 @@ export function normalizeEmail(value: unknown): string | null {
   return email;
 }
 
+/**
+ * The college registration number is the email's local part, uppercased:
+ * bl.sc.u4cse24001@bl.students.amrita.edu -> BL.SC.U4CSE24001
+ * Null when the email has no local part (nothing usable to derive).
+ */
+export function regNumberFromEmail(email: string): string | null {
+  const [local] = email.split('@');
+  const reg = (local ?? '').trim().toUpperCase();
+  return reg || null;
+}
+
 export function isStrongPassword(password: unknown): password is string {
   return (
     typeof password === 'string' &&

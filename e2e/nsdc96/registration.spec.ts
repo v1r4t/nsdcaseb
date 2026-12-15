@@ -18,6 +18,8 @@ test('guest registers for the seeded open event', async ({ page }) => {
   const regNumber = `E2E-G-${Date.now().toString(36)}`;
   await win.getByLabel('Full name').fill('E2E Guest');
   await win.getByLabel('Register number').fill(regNumber);
+  await win.getByLabel('Phone number').fill('+91 98765 43210');
+  await win.getByLabel('Email').fill(`guest-${Date.now().toString(36)}@example.com`);
   await win.getByLabel('Why do you want to join?').fill('I want to learn data science with the club.');
   await win.getByRole('button', { name: 'Register', exact: true }).click();
 

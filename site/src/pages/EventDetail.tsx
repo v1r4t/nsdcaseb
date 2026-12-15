@@ -44,7 +44,7 @@ function message(error: ApiError): string {
     case 'answers_invalid':
       return 'Please answer the required questions (500 characters max each).';
     case 'unauthenticated':
-      return 'Sign in to register for events.';
+      return 'Sign in to manage your registration.';
     case 'network_error':
       return 'Could not reach the server. Check your connection and try again.';
     default:
@@ -70,8 +70,11 @@ export default function EventDetailPage() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [guestName, setGuestName] = useState('');
   const [guestReg, setGuestReg] = useState('');
+  const [guestEmail, setGuestEmail] = useState('');
+  const [guestPhone, setGuestPhone] = useState('');
   const [memberName, setMemberName] = useState(user?.name ?? '');
   const [memberReg, setMemberReg] = useState(user?.reg_number ?? '');
+  const [memberPhone, setMemberPhone] = useState(user?.mobile ?? '');
   const [accountPrompt, setAccountPrompt] = useState(false);
   const [related, setRelated] = useState<Project[] | null>(null);
   const [step, setStep] = useState<Step>(1);
@@ -107,6 +110,7 @@ export default function EventDetailPage() {
     if (user) {
       setMemberName(user.name ?? '');
       setMemberReg(user.reg_number ?? '');
+      setMemberPhone(user.mobile ?? '');
       myRegistration(id)
         .then((res) => {
           if (active && res.registration) setStatus(res.registration.status);
@@ -155,8 +159,19 @@ export default function EventDetailPage() {
     setBusy(true);
     try {
       const res = guestMode
-        ? await registerForEvent(id, { name: guestName.trim(), reg_number: guestReg.trim(), answers: {} })
-        : await registerForEvent(id, { name: memberName.trim(), reg_number: memberReg.trim(), answers });
+        ? await registerForEvent(id, {
+            name: guestName.trim(),
+            reg_number: guestReg.trim(),
+            email: guestEmail.trim(),
+            phone: guestPhone.trim(),
+            answers: {},
+          })
+        : await registerForEvent(id, {
+            name: memberName.trim(),
+            reg_number: memberReg.trim(),
+            phone: memberPhone.trim(),
+            answers,
+          });
       setStatus(res.status);
       setAccountPrompt(!!res.account_prompt);
     } catch (err) {
@@ -507,8 +522,32 @@ export default function EventDetailPage() {
                   <input
                     aria-label="Registration number"
                     value={guestReg}
-                    onChange={(e) => setGuestReg(e.target.value)}
-                    placeholder="Registration number"
+                    onChange={(e) => setGuestReg(e.target.value.toUpperCase())}
+                    placeholder="BL.SC.U4CSE24001"
+                    className="field mt-1"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mono text-quiet">Email</span>
+                  <input
+                    aria-label="Email"
+                    type="email"
+                    autoComplete="email"
+                    value={guestEmail}
+                    onChange={(e) => setGuestEmail(e.target.value)}
+                    placeholder="you@bl.students.amrita.edu"
+                    className="field mt-1"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mono text-quiet">Phone number</span>
+                  <input
+                    aria-label="Phone number"
+                    type="tel"
+                    autoComplete="tel"
+                    value={guestPhone}
+                    onChange={(e) => setGuestPhone(e.target.value)}
+                    placeholder="+91 98765 43210"
                     className="field mt-1"
                   />
                 </label>
@@ -516,7 +555,13 @@ export default function EventDetailPage() {
                 <button
                   type="button"
                   onClick={handleRegister}
-                  disabled={busy || !guestName.trim() || !guestReg.trim()}
+                  disabled={
+                    busy ||
+                    !guestName.trim() ||
+                    !guestReg.trim() ||
+                    !guestEmail.trim() ||
+                    !guestPhone.trim()
+                  }
                   className="btn-primary"
                 >
                   {busy ? 'Submitting...' : 'Register'}
@@ -575,8 +620,19 @@ export default function EventDetailPage() {
                       <span className="mono text-quiet">Registration number</span>
                       <input
                         value={memberReg}
-                        onChange={(e) => setMemberReg(e.target.value)}
-                        placeholder="Registration number"
+                        onChange={(e) => setMemberReg(e.target.value.toUpperCase())}
+                        placeholder="BL.SC.U4CSE24001"
+                        className="field mt-1"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mono text-quiet">Phone number</span>
+                      <input
+                        type="tel"
+                        autoComplete="tel"
+                        value={memberPhone}
+                        onChange={(e) => setMemberPhone(e.target.value)}
+                        placeholder="+91 98765 43210"
                         className="field mt-1"
                       />
                     </label>
@@ -585,7 +641,7 @@ export default function EventDetailPage() {
                     <button
                       type="button"
                       onClick={() => goStep(2)}
-                      disabled={!memberName.trim() || !memberReg.trim()}
+                      disabled={!memberName.trim() || !memberReg.trim() || !memberPhone.trim()}
                       className="btn-primary"
                     >
                       Continue →

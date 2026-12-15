@@ -179,6 +179,7 @@ export default function AdminAccounts({ busy, setBusy, notify }: PanelProps) {
         {users.map((u) => (
           <li key={u.id} className="space-y-2 border hairline p-3">
             <p className="break-all text-sm text-ink">{u.email}</p>
+            <p className="break-all text-sm text-ink/80">{u.name || 'No name on file'}</p>
             <div className="flex flex-wrap items-center gap-2">
               <select
                 aria-label={`Role for ${u.email}`}
@@ -213,6 +214,7 @@ export default function AdminAccounts({ busy, setBusy, notify }: PanelProps) {
           <thead className="border-b hairline">
             <tr>
               <th className="mono py-2 pr-4 text-left text-ink">Email</th>
+              <th className="mono py-2 pr-4 text-left text-ink">Name</th>
               <th className="mono py-2 pr-4 text-left text-ink">Role</th>
               <th className="mono py-2 pr-4 text-left text-ink">Verified</th>
               <th className="mono py-2 pr-4 text-left text-ink">Delete</th>
@@ -222,6 +224,7 @@ export default function AdminAccounts({ busy, setBusy, notify }: PanelProps) {
             {users.map((u) => (
               <tr key={u.id}>
                 <td className="py-3 pr-4 break-all">{u.email}</td>
+                <td className="py-3 pr-4 break-all">{u.name || <span className="mono text-quiet">—</span>}</td>
                 <td className="py-3 pr-4">
                   <select
                     aria-label={`Role for ${u.email}`}

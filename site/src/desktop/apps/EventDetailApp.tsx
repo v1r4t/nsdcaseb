@@ -94,6 +94,8 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
   const [status, setStatus] = useState<RegistrationStatus | null>(null);
   const [name, setName] = useState('');
   const [regNumber, setRegNumber] = useState('');
+  const [phone, setPhone] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
@@ -122,6 +124,7 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
     setFormError('');
     setName(user?.name ?? '');
     setRegNumber(user?.reg_number ?? '');
+    setPhone(user?.mobile ?? '');
   }, [user]);
 
   useEffect(() => {
@@ -181,6 +184,8 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
 
     if (!name.trim()) return setFormError('Enter your full name.');
     if (!regNumber.trim()) return setFormError('Enter your register number.');
+    if (!phone.trim()) return setFormError('Enter your phone number.');
+    if (!user && !contactEmail.trim()) return setFormError('Enter your email.');
     for (const question of event.questions) {
       if (question.required && !(answers[question.id] ?? '').trim()) {
         return setFormError(`Answer: ${question.label}`);
@@ -192,6 +197,8 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
       const result = await registerForEvent(id, {
         name: name.trim(),
         reg_number: regNumber.trim(),
+        phone: phone.trim(),
+        ...(user ? {} : { email: contactEmail.trim() }),
         answers,
       });
       setStatus(result.status);
@@ -438,9 +445,37 @@ export default function EventDetailApp({ params }: { params?: { id?: string } | 
                     required
                     disabled={busy}
                     value={regNumber}
-                    onChange={(changeEvent) => setRegNumber(changeEvent.target.value)}
+                    onChange={(changeEvent) => setRegNumber(changeEvent.target.value.toUpperCase())}
                   />
                 </div>
+                <div className="field98">
+                  <label htmlFor="event-phone">Phone number</label>
+                  <input
+                    id="event-phone"
+                    className="input98"
+                    type="tel"
+                    autoComplete="tel"
+                    required
+                    disabled={busy}
+                    value={phone}
+                    onChange={(changeEvent) => setPhone(changeEvent.target.value)}
+                  />
+                </div>
+                {!user && (
+                  <div className="field98">
+                    <label htmlFor="event-email">Email</label>
+                    <input
+                      id="event-email"
+                      className="input98"
+                      type="email"
+                      autoComplete="email"
+                      required
+                      disabled={busy}
+                      value={contactEmail}
+                      onChange={(changeEvent) => setContactEmail(changeEvent.target.value)}
+                    />
+                  </div>
+                )}
 
                 {event.questions.map((question) => (
                   <div className="field98" key={question.id}>

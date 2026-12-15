@@ -19,6 +19,16 @@ function cancelPrompt(r: RosterEntry): string {
   return `Cancel ${subject} for this event? A registered seat will promote the next waitlisted person.`;
 }
 
+/** Which side of the roster a row came from: an account, or a guest form. */
+function TypeTag({ type }: { type?: string | null }) {
+  const guest = type === 'guest';
+  return (
+    <span className={`mono ml-2 whitespace-nowrap border hairline px-1.5 py-0.5 ${guest ? 'text-quiet' : 'text-ink'}`}>
+      {guest ? 'Guest' : 'User'}
+    </span>
+  );
+}
+
 export default function AdminRegistrations({ notify }: PanelProps) {
   const [events, setEvents] = useState<AdminEventSummary[]>([]);
   const [eventId, setEventId] = useState('');
@@ -113,7 +123,7 @@ export default function AdminRegistrations({ notify }: PanelProps) {
     return (roster ?? []).filter((r) => {
       if (status !== 'all' && r.status !== status) return false;
       if (!q) return true;
-      const hay = [r.email ?? '', r.student_name ?? '', r.reg_number ?? ''].join(' ').toLowerCase();
+      const hay = [r.email ?? '', r.student_name ?? '', r.reg_number ?? '', r.phone ?? ''].join(' ').toLowerCase();
       return hay.includes(q);
     });
   }, [roster, query, status]);
@@ -172,11 +182,15 @@ export default function AdminRegistrations({ notify }: PanelProps) {
           <ul className="mt-5 space-y-3 sm:hidden">
             {visible.map((r) => (
               <li key={r.id} className="border hairline p-3">
-                <p className="break-all text-sm text-ink">{r.email ?? 'Guest registration'}</p>
+                <p className="break-all text-sm text-ink">
+                  {r.email ?? 'Guest registration'}
+                  <TypeTag type={r.user_type} />
+                </p>
                 <p className="mt-1 mono text-quiet">
                   {r.status}
                   {r.student_name ? ` · ${r.student_name}` : ''}
                   {r.reg_number ? ` · ${r.reg_number}` : ''}
+                  {r.phone ? ` · ${r.phone}` : ''}
                 </p>
                 <dl className="mt-2 space-y-1 text-sm text-ink/80">
                   {Object.entries(r.answers).map(([k, v]) => (
@@ -217,9 +231,10 @@ export default function AdminRegistrations({ notify }: PanelProps) {
                   <tr key={r.id}>
                     <td className="py-3 pr-6 break-all">
                       {r.email ?? 'Guest registration'}
-                      {r.student_name || r.reg_number ? (
+                      <TypeTag type={r.user_type} />
+                      {r.student_name || r.reg_number || r.phone ? (
                         <span className="block mono text-quiet">
-                          {[r.student_name, r.reg_number].filter(Boolean).join(' · ')}
+                          {[r.student_name, r.reg_number, r.phone].filter(Boolean).join(' · ')}
                         </span>
                       ) : null}
                     </td>
