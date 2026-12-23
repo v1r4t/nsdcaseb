@@ -12,13 +12,12 @@ export default function WelcomeApp() {
       <p>{CLUB.lede}</p>
       <p>&nbsp;</p>
       <p className="doc__motto">{CLUB.motto}</p>
+      <p>Site built by Dhruva Vura</p>
       <p>&nbsp;</p>
       <p>Open a folder on the desktop to explore.</p>
       <p>Start &gt; Programs lists everything else.</p>
       <p>&nbsp;</p>
       <p>— NSDC</p>
-      <p>&nbsp;</p>
-      <p>Site built by Dhruva Vura</p>
     </Notepad>
   );
 }
