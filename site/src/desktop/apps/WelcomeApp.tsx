@@ -17,6 +17,8 @@ export default function WelcomeApp() {
       <p>Start &gt; Programs lists everything else.</p>
       <p>&nbsp;</p>
       <p>— NSDC</p>
+      <p>&nbsp;</p>
+      <p>Site built by Dhruva Vura</p>
     </Notepad>
   );
 }
